@@ -217,6 +217,13 @@ def discover(svc):
                 low = f["name"].lower()
                 if f["mimeType"] == FOLDER_MIME or not any(k in low for k in WANTED):
                     continue
+                # ★ 30 Nov 2026: a store's own Google Sheet is not a collection book. Malda keeps a customer
+                # delivery tracker called "ALTERATION SHEET" (names, phones, status - no billed/due columns) beside
+                # its real book Alter_PRMD.xlsx; Drive cannot download a Google Sheet, so every read printed
+                # "92/alter: download failed" while Malda's figures were in fact complete. The books are always
+                # uploaded files, so anything Google-native is left alone.
+                if f["mimeType"].startswith("application/vnd.google-apps."):
+                    continue
                 sources.append({
                     "region": region, "store_code": code, "pr": pr,
                     "folder": entry["name"], "name": f["name"], "id": f["id"],
