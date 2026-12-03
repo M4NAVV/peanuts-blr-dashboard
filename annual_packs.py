@@ -458,6 +458,51 @@ def y2y_south(df, master, hist: pd.DataFrame, run: dt.date) -> tuple[list[str], 
 
 
 # ── all four ─────────────────────────────────────────────────────────────────────────────────────────────────────
+PACKS = {  # key -> label shown on the dashboard
+    "south": "South Data Annual_MW",
+    "east_vfl": "VFL Stores East & NE Annual_MW",
+    "all_east": "All Stores East & NE Annual_MW",
+    "y2y": "Y2Y 3 years South",
+}
+HISTORY_NAME = "south_daily_history_2023_2025.csv"
+
+
+def load_history() -> pd.DataFrame:
+    """★ 3 Dec 2026 (Manav: packs on the dashboard, made by hand when needed). The South history before FY 25-26 is
+    his back office's daily sheet: store takings, so it is NEVER in this public repo. It lives as a private Drive
+    file in the accounts folder, read here through the dashboard's read-only service account."""
+    import io
+    import tailoring as T
+    svc = T.drive(T.creds_path())
+    kw = dict(corpora="allDrives", includeItemsFromAllDrives=True, supportsAllDrives=True)
+    f = svc.files().list(q=f"name = '{HISTORY_NAME}' and trashed = false", fields="files(id)",
+                         **kw).execute(num_retries=3)["files"]
+    if not f:
+        raise RuntimeError(f"{HISTORY_NAME} not found in Drive (accounts folder, _dashboard_private)")
+    b = svc.files().get_media(fileId=f[0]["id"], supportsAllDrives=True).execute(num_retries=3)
+    return pd.read_csv(io.BytesIO(b))
+
+
+def pack_name(key: str, run: dt.date) -> str:
+    if key == "y2y":
+        return f"{PACKS[key]} · to {(run.replace(day=1) - dt.timedelta(days=1)):%b %Y}.pdf"
+    return f"{PACKS[key]} · {target_month(run):%b %Y}.pdf"
+
+
+def build(keys, df, pf, master, closed, hist, run: dt.date, outdir: Path) -> list[Path]:
+    """Only the packs asked for (the All Stores pack alone takes about two minutes)."""
+    t = target_month(run)
+    make = {"south": lambda: south_pack(df, master, t),
+            "east_vfl": lambda: east_vfl_pack(df, master, pf, t),
+            "all_east": lambda: all_east_pack(pf, closed, t),
+            "y2y": lambda: y2y_south(df, master, hist, run)}
+    out = []
+    for k in keys:
+        pages, w = make[k]()
+        out.append(render_pdf(pages, Path(outdir) / pack_name(k, run), w))
+    return out
+
+
 def build_all(df, pf, master, closed, hist, run: dt.date, outdir: Path) -> list[Path]:
     t = target_month(run)
     out = []

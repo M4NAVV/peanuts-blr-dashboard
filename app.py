@@ -4289,6 +4289,49 @@ if nav == "📄 REPORTS PDF":
                            mime=mime, use_container_width=True)
 
 # =========================================================================== #
+# ANNUAL PACKS — the four month-end packs, made by hand when needed
+# =========================================================================== #
+# ★ Manav, 3 Dec 2026: "add this annual packs thing to the dashboard, so it can be generated manually by us when
+# needed". Same code as the automatic 20th-of-the-month run (annual_packs.py). The run date decides the months
+# exactly as there: the packs are for the month AFTER the run date's, and Y2Y shows complete months up to the end
+# of the month BEFORE it. The South history before FY 25-26 is read from a private Drive file, never this repo.
+if nav == "📄 REPORTS PDF":
+    import annual_packs as AP
+    st.divider()
+    st.markdown("**MONTH-END ANNUAL PACKS**")
+    st.caption("The four packs the back office used to print by hand: South Data, VFL East & NE, All Stores "
+               "East & NE (Annual_MW) and Y2Y 3 years South. Bill Amount basis, as in theirs.")
+    _ap_run = st.date_input("Run as of", value=pd.Timestamp.now(tz="Asia/Kolkata").date(), key="ap_run",
+                            format="DD/MM/YYYY")
+    _ap_t = AP.target_month(_ap_run)
+    _ap_last = _ap_run.replace(day=1) - pd.Timedelta(days=1)
+    st.caption(f"Annual_MW packs are **for {_ap_t:%B %Y}** · Y2Y covers complete months **to {_ap_last:%d %b %Y}**.")
+    _ap_cols = st.columns(4)
+    _ap_pick = [k for (k, lab), col in zip(AP.PACKS.items(), _ap_cols)
+                if col.checkbox(lab, key=f"ap_{k}", value=(k == "y2y"))]
+    if "all_east" in _ap_pick:
+        st.caption("All Stores East & NE takes about two minutes and is ~13 MB.")
+    if st.button("Build the packs", key="ap_go", disabled=not _ap_pick, type="primary"):
+        import tempfile
+        import portfolio_loader as _APL
+        try:
+            with st.spinner("Building…"):
+                _hist = AP.load_history() if "y2y" in _ap_pick else None
+                _pf = _load_portfolio_cached()[0] if {"east_vfl", "all_east"} & set(_ap_pick) else None
+                _closed = ({int(k): v for k, v in _APL.closed_map().items() if str(k).isdigit()}
+                           if "all_east" in _ap_pick else {})
+                with tempfile.TemporaryDirectory() as _td:
+                    _files = AP.build(_ap_pick, get_data(), _pf, L.load_store_master(), _closed, _hist,
+                                      _ap_run, __import__("pathlib").Path(_td))
+                    st.session_state["ap_out"] = [(f.name, f.read_bytes()) for f in _files]
+        except Exception as e:                    # surface, don't crash the tab
+            st.session_state["ap_out"] = None
+            st.error(f"Could not build the packs: {type(e).__name__}: {e}")
+    for _n, _b in st.session_state.get("ap_out") or []:
+        st.download_button(f"⬇ {_n}", _b, file_name=_n, mime="application/pdf",
+                           key=f"ap_dl_{_n}", use_container_width=True)
+
+# =========================================================================== #
 # DB REPORTS — the women's discount vs fresh report (Mohey & Manyavar stores)
 # =========================================================================== #
 if nav == "⭐ Google Reviews":
