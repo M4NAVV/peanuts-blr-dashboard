@@ -1231,6 +1231,10 @@ def store_sheets(L, df, asof, ff=None, pf=None, targets=None, progress=None,
     master = L.load_store_master().set_index("tableau_name")
 
     stores = open_stores(L, df)
+    try:
+        _rv_in = reviews_inputs(L, df)            # read once for every store
+    except Exception:
+        _rv_in = None
     out, failed, unfiled = [], [], []
     for i, s in enumerate(stores, 1):
         code = int(master.loc[s, "code"]) if s in master.index else None
@@ -1288,6 +1292,10 @@ def store_packs(L, df, asof, ff=None, pf=None, targets=None, progress=None,
     master = L.load_store_master().set_index("tableau_name")
 
     stores = open_stores(L, df)
+    try:
+        _rv_in = reviews_inputs(L, df)            # read once for every store
+    except Exception:
+        _rv_in = None
     out, failed, unfiled = [], [], []
     for i, s in enumerate(stores, 1):
         code = int(master.loc[s, "code"]) if s in master.index else None
@@ -1318,6 +1326,7 @@ def store_packs(L, df, asof, ff=None, pf=None, targets=None, progress=None,
             failed.append(f"{s}: team detail — {e}")
         pages = PACK_ORDER(brief, bg, cats, team)
         if pages:
+            pages = with_reviews(pages, L, df, asof, s, inputs=_rv_in)   # ★ 3 Dec 2026: Google reviews at the end
             region = ""
             if s in master.index:
                 r = master.loc[s].get("region")
@@ -1972,3 +1981,96 @@ def brand_gender_page(L, df, asof, store, code=None, font_px=34):
         return sheet.images()
     finally:
         MARGIN, CONTENT_W = _keep
+
+
+# ── Google reviews: one line at the end of the manager pack (Manav, 3 Dec 2026) ─────────────────────────────────
+# "dont show the region thing, just show the stores own data, that too a small one line table is enough" — on a
+# page towards the end. The line goes under the team detail when the last page has room, else on a short page of
+# its own. Same source and pairing as the ⭐ Google Reviews tab (reviews.load_best + reviews.build), so the
+# figures always agree with it.
+def reviews_inputs(L, df):
+    """(reviews, bills) once per run — None when no review source answers."""
+    import reviews as RV
+    rv, _src = RV.load_best()
+    if rv is None or rv.empty:
+        return None
+    bb = df[df[L.COL_BILL_UID].notna()]
+    bills = bb.groupby([L.COL_STORE_LABEL, "date"])[L.COL_BILL_UID].nunique().reset_index()
+    bills.columns = ["store", "date", "bills"]
+    return rv, bills
+
+
+def _reading(store, asof):
+    """The store's Google rating and total as read the morning after `asof` (or the last reading before)."""
+    import google_reviews as G
+    s = pd.read_csv(G.SNAPSHOT_CSV, parse_dates=["date"])
+    s = s[(s["store"] == store) & (s["date"] <= pd.Timestamp(asof) + pd.Timedelta(days=1))]
+    if s.empty:
+        return None, None
+    r = s.sort_values("date").iloc[-1]
+    return r["rating"], r["total_reviews"]
+
+
+def reviews_line(L, df, asof, store, width, font_px=30, inputs=None):
+    """[PIL] caption + ONE-row table of the store's own review figures, or None if the store is not covered."""
+    import festive_admin as FADM
+    import reviews as RV
+    asof = pd.Timestamp(asof)
+    inputs = reviews_inputs(L, df) if inputs is None else inputs
+    if inputs is None:
+        raise RuntimeError("no Google reading available")   # said on the page, never a silent gap
+    rv, bills = inputs
+    rv, bills = rv[rv["store"] == store], bills[bills["store"] == store]
+    if rv.empty:
+        return None
+    rep = RV.build(rv, bills, asof)
+    get = lambda k, c: (rep[k].loc[store, c] if store in rep[k].index else None)
+    rating, total = _reading(store, asof)
+    cnt = lambda k: None if get(k, "Days") in (None, 0) else int(get(k, "Reviews"))   # not read = blank, never 0
+    row = {"rt": f"{rating:.1f} / 5" if rating is not None and pd.notna(rating) else "",
+           "tot": None if total is None or pd.isna(total) else int(total),
+           "day": cnt("Day"), "mr": cnt("MTD"), "mb": int(get("MTD", "Bills") or 0), "mp": get("MTD", "Rate %"),
+           "yr": cnt("YTD"), "yp": get("YTD", "Rate %")}
+    spec = [("rt", "text", "RATING"), ("tot", "int", "TOTAL REVIEWS"), ("day", "int", f"{asof:%d %b}".upper()),
+            ("mr", "int", "MTD REVIEWS"), ("mb", "int", "MTD BILLS"), ("mp", "pct", "MTD PER 100 BILLS"),
+            ("yr", "int", "SINCE 23 AUG"), ("yp", "pct", "PER 100 BILLS")]
+    table = FADM.table_image([row], spec, width, font_px=font_px, spread_numbers=True)
+    cap = _caption(width, "Google reviews",
+                   "Google's public count for this store, read every morning since 23 Aug · per 100 bills on the "
+                   "days read · a blank = not read, not zero")
+    return _stack([cap, table], gap=8)
+
+
+def _bottom_of_content(page, foot_from):
+    """The last row above `foot_from` with anything drawn on it."""
+    import numpy as np
+    a = np.asarray(page.convert("RGB"))[:foot_from]
+    ink = (a < 235).any(axis=2).any(axis=1)
+    idx = np.nonzero(ink)[0]
+    return int(idx[-1]) if len(idx) else 0
+
+
+def with_reviews(pages, L, df, asof, store, inputs=None):
+    """The pack's pages with the Google reviews line at the end: under the last page's content when it fits,
+    else on a short page of its own. A failure says so on the page; a store Google does not cover gets nothing."""
+    from PIL import Image
+    if not pages:
+        return pages
+    W = PAGE_W - 2 * PRINT_MARGIN
+    try:
+        block = reviews_line(L, df, asof, store, W, inputs=inputs)
+    except Exception as e:                    # never a silent blank
+        block = _caption(W, "Google reviews", f"could not be read ({type(e).__name__})")
+    if block is None:
+        return pages
+    last = pages[-1].copy()
+    foot_from = int(last.height * 0.95)       # the footer band of the team page
+    y = _bottom_of_content(last, foot_from) + 60
+    if y + block.height <= foot_from - 20:
+        last.paste(block, (PRINT_MARGIN, y))
+        return list(pages[:-1]) + [last]
+    page = Image.new("RGB", (PAGE_W, PAGE_H), "white")
+    head = _heading(W, f"{store} — Google reviews", f"as of {pd.Timestamp(asof):%d %b %Y}")
+    page.paste(head, (PRINT_MARGIN, PRINT_MARGIN))
+    page.paste(block, (PRINT_MARGIN, PRINT_MARGIN + head.height + 26))
+    return list(pages) + [page]

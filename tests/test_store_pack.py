@@ -38,6 +38,8 @@ def _run(monkeypatch, team, cats=None):
     monkeypatch.setattr(A4, "category_sheet_print", cats or (lambda *a, **k: [_page("blue")]))
     # ★ 12 Nov 2026: page two is targets, brand & gender (categories move to three, team to four)
     monkeypatch.setattr(A4, "brand_gender_page", lambda *a, **k: [_page("green")])
+    # ★ 3 Dec 2026: the Google reviews line has its own tests below; here the four parts are counted
+    monkeypatch.setattr(A4, "with_reviews", lambda pages, *a, **k: pages)
     return A4.store_packs(_Master, pd.DataFrame(), "2026-10-09", ff={},
                           targets={})
 
@@ -116,3 +118,37 @@ def test_the_pack_runs_targets_brand_gender_then_categories_then_briefing_then_t
     _run(monkeypatch, team)
     green, blue, white, red = (0, 128, 0), (0, 0, 255), (255, 255, 255), (255, 0, 0)
     assert seen[0] == [green, blue, white, red]
+
+
+# ── Google reviews at the end of the pack (Manav, 3 Dec 2026: "a small one line table is enough") ──────────────
+def _line(monkeypatch, block):
+    monkeypatch.setattr(A4, "reviews_line", lambda *a, **k: block() if callable(block) else block)
+
+
+def test_reviews_line_goes_under_the_last_page_when_it_fits(monkeypatch):
+    _line(monkeypatch, Image.new("RGB", (A4.PAGE_W - 2 * A4.PRINT_MARGIN, 240), "blue"))
+    team = Image.new("RGB", (A4.PAGE_W, A4.PAGE_H), "white")
+    team.paste(Image.new("RGB", (A4.PAGE_W, 1000), "black"), (0, 0))      # content on the top part only
+    out = A4.with_reviews([_page("green"), team], None, None, "2026-12-02", "Jayanagar", inputs=())
+    assert len(out) == 2
+    assert out[-1].getpixel((A4.PAGE_W // 2, 1100)) == (0, 0, 255)      # pasted under the content
+
+
+def test_reviews_line_gets_its_own_page_when_the_last_is_full(monkeypatch):
+    _line(monkeypatch, Image.new("RGB", (A4.PAGE_W - 2 * A4.PRINT_MARGIN, 240), "blue"))
+    out = A4.with_reviews([_page("red")], None, None, "2026-12-02", "Jayanagar", inputs=())
+    assert len(out) == 2 and out[0].getpixel((10, 10)) == (255, 0, 0)
+
+
+def test_store_google_does_not_cover_gets_nothing(monkeypatch):
+    _line(monkeypatch, None)
+    pages = [_page("red")]
+    assert A4.with_reviews(pages, None, None, "2026-12-02", "Nowhere", inputs=()) == pages
+
+
+def test_a_failed_reading_is_said_on_the_page(monkeypatch):
+    def boom():
+        raise RuntimeError("no Google reading available")
+    _line(monkeypatch, boom)
+    out = A4.with_reviews([_page("red")], None, None, "2026-12-02", "Jayanagar", inputs=())
+    assert len(out) == 2                                             # the "could not be read" note, never a gap
