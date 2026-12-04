@@ -70,7 +70,8 @@ def load() -> pd.DataFrame:
 
 
 def for_store(code, asof) -> dict:
-    """{"SUPER A": …, "A": …, "B": …, "C": …} for the store's month — its brand lines summed — or {}."""
+    """{"SUPER A": …, "A": …, "B": …, "C": …} for the store's month — its brand lines summed — or {}. A slab that is
+    blank in the tab is left out (B is always there when anything is)."""
     if code is None:
         return {}
     d = load()
@@ -79,4 +80,6 @@ def for_store(code, asof) -> dict:
     d = d[(d["code"] == int(code)) & (d["month"] == pd.Timestamp(asof).to_period("M"))]
     if d.empty or d["B"].fillna(0).sum() <= 0:
         return {}
-    return {s: float(d[s].fillna(0).sum()) for s in SLABS}
+    # ★ 4 Dec 2026: a slab left blank in the tab (SUPER A was cleared for Nov + Dec) is ABSENT, never 0 — a 0 read
+    # as "no balance left" printed "done", and code that assumed all four crashed the target-vs-achievement report.
+    return {s: float(d[s].fillna(0).sum()) for s in SLABS if d[s].fillna(0).sum() > 0}

@@ -105,6 +105,7 @@ def render_pages(sheet, width: int, page_h: int, by: str = "city") -> list[Image
     groups = groups_by_city(sheet) if by == "city" else groups_by_principal(sheet)
     what = "CITY-WISE" if by == "city" else "PARENT COMPANY-WISE"
     top = max([1.25] + [max(x["ratios"].values()) for g in groups for x in g["rows"] if x["B"]]) * 1.04
+    present = [k for k in SLAB_ORDER if any(k in x["ratios"] for g in groups for x in g["rows"])] or ["B"]
 
     fs = max(20, width // 120)
     reg, bold = _ft(fs)
@@ -123,7 +124,7 @@ def render_pages(sheet, width: int, page_h: int, by: str = "city") -> list[Image
                        + (f"  ·  page {n} of {total}" if total > 1 else ""), font=big_b, fill=INK)
         d.text((0, int(fs * 1.7)),
                f"Each bar is the store's month so far against its OWN month target (B), so every store reads on one scale. "
-               f"Ticks: the slabs C · B · A · SUPER A (B alone if a store has none). The dashed line is today's pace: "
+               f"Ticks: the slabs {' · '.join(present)} (B alone if a store has none). The dashed line is today's pace: "
                f"day {day} of {days} = {pace * 100:.0f}% of B.", font=small, fill=SOFT)
         lx = 0
         for col, txt in ((GREEN, "at or ahead of pace"), (AMBER, "within 10% of pace"), (RED, "behind pace")):
@@ -237,7 +238,9 @@ def render_pages(sheet, width: int, page_h: int, by: str = "city") -> list[Image
                 sold_c = sum(x["sold"] for x in with_t)
                 # slab ticks on the total only when every store in it has slabs (a sum of slabs is then fair)
                 allslab = all(x["slabs"] for x in with_t)
-                rat = ({k: sum(x["ratios"][k] * x["B"] for x in with_t) / b_c for k in SLAB_ORDER}
+                # only the slabs EVERY store in the group has (SUPER A was cleared from the tab on 4 Dec 2026)
+                common = [k for k in SLAB_ORDER if all(k in x["ratios"] for x in with_t)]
+                rat = ({k: sum(x["ratios"][k] * x["B"] for x in with_t) / b_c for k in common}
                        if (allslab and b_c) else {"B": 1.0})
                 draw_bar(d, y, sold_c, b_c or None, rat, f"{g['title']} TOTAL", f"B {_cr_l(b_c)}" if b_c else "",
                          bold_row=True, fill_bg=(246, 247, 249))

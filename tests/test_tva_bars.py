@@ -40,3 +40,21 @@ def test_pages_render_for_both_groupings_and_a_store_without_a_target_does_not_b
     for by in ("city", "principal"):
         pages = TB.render_pages(_sheet(), 2400, 1500, by=by)
         assert pages and all(p.size[0] == 2400 and p.size[1] >= 1500 for p in pages)
+
+
+def test_a_slab_cleared_from_the_tab_leaves_its_tick_out_and_the_city_total_still_draws(monkeypatch):
+    # 4 Dec 2026: SUPER A was cleared from the Target Slabs tab and the city TOTAL row crashed (KeyError 'SUPER A')
+    three = lambda b: {"C": b * .9, "B": b, "A": b * 1.1}
+    monkeypatch.setattr(TB.SL, "for_store", lambda c, a: three({1: 400_000, 2: 600_000}.get(c, 300_000)))
+    for by in ("city", "principal"):
+        assert TB.render_pages(_sheet(), 2400, 1500, by=by)
+    g = {x["title"]: x for x in TB.groups_by_city(_sheet())}
+    assert all("SUPER A" not in r["ratios"] for r in g["SILIGURI"]["rows"])
+
+
+def test_slab_values_blank_in_the_tab_are_absent_not_zero(monkeypatch):
+    import slabs as SL
+    rows = pd.DataFrame({"month": [pd.Period("2026-12", "M")] * 2, "code": [113, 113], "line": ["", ""],
+                         "C": [1.0, 2.0], "B": [10.0, 20.0], "A": [11.0, 22.0], "SUPER A": [float("nan")] * 2})
+    monkeypatch.setattr(SL, "load", lambda: rows.copy())
+    assert SL.for_store(113, "2026-12-03") == {"A": 33.0, "B": 30.0, "C": 3.0}

@@ -1732,7 +1732,8 @@ def slab_strip(width, achieved, slabs, asof, font_px=28):
     left = days - asof.day
     pace = asof.day / days
     rows = []
-    for s in ("SUPER A", "A", "B", "C"):
+    have = [s for s in ("SUPER A", "A", "B", "C") if slabs.get(s)]    # a slab blank in the tab is not printed
+    for s in have:
         t = slabs.get(s)
         bal = (t - achieved) if t else None
         if not t:
@@ -1784,7 +1785,7 @@ def slab_strip(width, achieved, slabs, asof, font_px=28):
         tw = d.textlength(lab, font=reg)
         d.text((min(max(xp - tw / 2, x0), x1 - tw), yb + hb + int(font_px * 1.15)), lab, font=reg, fill=(178, 34, 34))
     return _stack([_caption(width, "MTD target slabs",
-                            "SUPER A · A · B · C — B is the month target every card on page one measures against"), tbl, img], gap=8)
+                            " · ".join(have) + " — B is the month target every card on page one measures against"), tbl, img], gap=8)
 
 
 def staff_week_grid(L, df, asof, store, width, max_h, font_px=30, min_px=17):
@@ -1914,7 +1915,9 @@ def _contribution(L, frames, width, font_px):
     img = Image.new("RGB", (width, rh * len(series) + int(font_px * 1.8)), (255, 255, 255))
     d = ImageDraw.Draw(img)
     for i, (name, f) in enumerate(series):
-        s = f.assign(_g=by(f)).groupby("_g")[amt].sum()
+        # ★ 4 Dec 2026: a group can net NEGATIVE in a window (CMH Road, Dec: a ₹2,624 kids return against ₹2,299 of
+        # kids sales) — it gets no width, and the shares are of the groups that sold (the page crashed otherwise)
+        s = f.assign(_g=by(f)).groupby("_g")[amt].sum().clip(lower=0)
         tot = float(s.sum())
         y = i * rh + 4
         d.text((0, y + (rh - font_px) // 2 - 4), name, font=bold, fill=(20, 20, 20))
