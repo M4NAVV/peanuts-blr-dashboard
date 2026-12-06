@@ -166,8 +166,8 @@ def test_the_sheet_stays_one_page_with_two_headers():
     import inspect
     src = inspect.getsource(SP._fit_table)
     assert src.count("1 + extra_headers") == 2
-    assert "extra_headers=1 if left_over else 0" in \
-        inspect.getsource(SP.detailed_sheet)
+    # ★ 6 Dec 2026: the gone table was removed (Manav), so the page draws ONE header
+    assert "extra_headers=0" in inspect.getsource(SP.detailed_sheet)
 
 
 def test_a_star_is_never_given_to_somebody_in_the_gone_table():
@@ -178,14 +178,14 @@ def test_a_star_is_never_given_to_somebody_in_the_gone_table():
     assert "_stars(people)" not in src
 
 
-def test_the_page_says_the_second_table_is_a_signal_not_a_record():
-    """★ Nothing in this feed knows who is EMPLOYED — it knows who BILLED.
-    Somebody on leave lands there too, and the page has to say so.
-    See [[feedback-silent-failure-must-speak]]."""
+def test_the_page_says_who_was_left_off():
+    """★ 6 Dec 2026 (Manav): the "probably no longer with us" table is gone. The people it held must still be
+    COUNTED on the page, and the store TOTAL keeps their returns, so the page says why it can differ from the
+    subtotal. See [[feedback-silent-failure-must-speak]]."""
     import inspect
     src = inspect.getsource(SP.detailed_sheet)
-    assert "SIGNAL, not a record" in src
-    assert "who BILLED, not who is employed" in src
+    assert "Probably no longer with us" not in src
+    assert "are left " in src and "their returns still count in the store TOTAL" in src
 
 
 def test_the_split_renders_on_the_real_feed_as_one_page():

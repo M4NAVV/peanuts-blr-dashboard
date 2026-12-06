@@ -95,12 +95,12 @@ def test_a_person_quiet_all_week_reads_zero_not_blank():
 # --------------------------------------------------------------------------- #
 # What the SHEET does with it
 # --------------------------------------------------------------------------- #
-def test_the_first_block_of_the_detail_sheet_is_the_week():
-    assert SP._PERIODS[0] == ("w", "WEEK")
-    assert [t for _k, t in SP._PERIODS] == ["WEEK", "MTD", "YTD"]
-    assert not any(c.startswith("DAY ") for c in SP._D_ORDER)
-    for m in ("SALES", "UNITS", "ABV", "ABS", "SINGLE"):
-        assert f"WEEK {m}" in SP._D_ORDER
+def test_the_detail_sheet_carries_the_day_then_the_week():
+    """★ 6 Dec 2026 (Manav): "add day data to it ... with the day data having the same metrics as the week"."""
+    assert [t for _k, t in SP._PERIODS] == ["DAY", "WEEK", "MTD", "YTD"]
+    for t in ("DAY", "WEEK"):
+        for m in ("SALES", "UNITS", "ABV", "ABS", "SINGLE"):
+            assert f"{t} {m}" in SP._D_ORDER
 
 
 def test_every_week_column_is_declared_in_a_bucket():
@@ -134,14 +134,12 @@ def test_the_sheet_names_the_weeks_own_dates():
     assert "7 days to the" in src
 
 
-def test_the_zero_in_red_rule_followed_the_column():
-    """His 23 Sep rule was zero sales for the day, the month or the year. The
-    day column is gone, so the rule is the week's — not a dangling reference to
-    a column that no longer exists."""
+def test_the_zero_in_red_rule_covers_every_block():
+    """His 23 Sep rule: zero sales for the day, the month or the year in red — the day block is back, so it
+    carries the rule too, as does the week."""
     import inspect
     src = inspect.getsource(SP.detailed_sheet)
-    assert '("WEEK SALES", "MTD SALES", "YTD SALES")' in src
-    assert '"DAY SALES"' not in src
+    assert '("DAY SALES", "WEEK SALES", "MTD SALES", "YTD SALES")' in src
 
 
 def test_the_star_and_the_pill_moved_with_the_block():

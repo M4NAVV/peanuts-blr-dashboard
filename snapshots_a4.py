@@ -2029,18 +2029,30 @@ def reviews_line(L, df, asof, store, width, font_px=30, inputs=None):
     rep = RV.build(rv, bills, asof)
     get = lambda k, c: (rep[k].loc[store, c] if store in rep[k].index else None)
     rating, total = _reading(store, asof)
-    cnt = lambda k: None if get(k, "Days") in (None, 0) else int(get(k, "Reviews"))   # not read = blank, never 0
-    row = {"rt": f"{rating:.1f} / 5" if rating is not None and pd.notna(rating) else "",
-           "tot": None if total is None or pd.isna(total) else int(total),
-           "day": cnt("Day"), "mr": cnt("MTD"), "mb": int(get("MTD", "Bills") or 0), "mp": get("MTD", "Rate %"),
-           "yr": cnt("YTD"), "yp": get("YTD", "Rate %")}
-    spec = [("rt", "text", "RATING"), ("tot", "int", "TOTAL REVIEWS"), ("day", "int", f"{asof:%d %b}".upper()),
-            ("mr", "int", "MTD REVIEWS"), ("mb", "int", "MTD BILLS"), ("mp", "pct", "MTD PER 100 BILLS"),
-            ("yr", "int", "SINCE 23 AUG"), ("yp", "pct", "PER 100 BILLS")]
-    table = FADM.table_image([row], spec, width, font_px=font_px, spread_numbers=True)
+    # ★ DAY, MONTH AND YEAR, EACH AGAINST ITS OWN BILLS (Manav, 6 Dec 2026: "its day reviews, against bills for the
+    # day. and the same for MTD, and ytd"). One row per window, so the reviews and the bills behind every rate sit
+    # side by side. Bills are those of the days Google was read (reviews.build pairs them), so the year starts at
+    # 23 Aug, when reading began, and the row says so. Not read = blank, never 0.
+    win = rep.get("_windows") or {}
+    start = pd.Timestamp("2026-08-23")
+    rows = []
+    for k, label in (("Day", f"DAY · {asof:%d %b}"),
+                     ("MTD", f"MTD · {asof.replace(day=1):%d %b}–{asof:%d %b}"),
+                     ("YTD", f"YTD · {max(start, win.get('YTD', (start,))[0]):%d %b}–{asof:%d %b}")):
+        read = get(k, "Days") not in (None, 0)
+        rows.append({"p": label,
+                     "rv": int(get(k, "Reviews")) if read else None,
+                     "bl": int(get(k, "Bills") or 0) if read else None,
+                     "rt": get(k, "Rate %") if read else None,
+                     "dy": int(get(k, "Days")) if read else None})
+    spec = [("p", "text", "PERIOD"), ("rv", "int", "REVIEWS"), ("bl", "int", "BILLS"),
+            ("rt", "pct", "REVIEWS PER 100 BILLS"), ("dy", "int", "DAYS READ")]
+    table = FADM.table_image(rows, spec, width, font_px=font_px, spread_numbers=True)
+    head = ("Rating " + (f"{rating:.1f} / 5" if rating is not None and pd.notna(rating) else "not read")
+            + (f" · {int(total):,} reviews on Google" if total is not None and pd.notna(total) else ""))
     cap = _caption(width, "Google reviews",
-                   "Google's public count for this store, read every morning since 23 Aug · per 100 bills on the "
-                   "days read · a blank = not read, not zero")
+                   f"{head} · new reviews against the store's bills on the same days · Google is read every "
+                   "morning since 23 Aug · a blank = not read, not zero")
     return _stack([cap, table], gap=8)
 
 

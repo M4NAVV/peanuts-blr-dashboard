@@ -47,6 +47,7 @@ _BAD = (163, 22, 31)
 # means the boundary never has to be found by counting headers. Kept pale — the
 # figures are the content, the tint is only the grouping.
 _BAND_DAY = (238, 245, 251)      # blue
+_BAND_WEEK = (244, 241, 250)     # lavender
 _BAND_MTD = (238, 248, 241)      # green
 _BAND_YTD = (252, 247, 236)      # amber
 # ★ AND TWO ROW STATES. Gold for anyone holding a star, so the name agrees with
@@ -381,7 +382,10 @@ _ORDER = ["#", "SALESPERSON", "FLAG", "SELLING FOR", "DAY SALES",
 # Monday-to-date: week-to-date on a Monday is one day, which is the column it
 # replaced. The day itself is still on the POINTER sheet, where "who sold
 # yesterday" is the question being asked.
-_PERIODS = (("w", "WEEK"), ("m", "MTD"), ("y", "YTD"))
+# ★★ THE DAY COMES BACK, BESIDE THE WEEK (Manav, 6 Dec 2026: "add day data to it, so its more detailed, with the
+# day data having the same metrics as the week and all"). Four blocks of five no longer fit a portrait page, so the
+# sheet turned landscape and the "probably no longer with us" table went (his call, same message).
+_PERIODS = (("d", "DAY"), ("w", "WEEK"), ("m", "MTD"), ("y", "YTD"))
 _MEASURES = (("sales", "SALES"), ("units", "UNITS"), ("abv", "ABV"),
              ("abs", "ABS"), ("single", "SINGLE"))
 _D_MONEY = [f"{t} {m}" for _, t in _PERIODS for k, m in _MEASURES
@@ -1114,7 +1118,11 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
     _weights = _IM.weights("Medium", "Bold")
     _weights.__enter__()
     _keep = (A4.MARGIN, A4.CONTENT_W, PP.PAD_Y)
+    _keep_page = (A4.PAGE_W, A4.PAGE_H)
     A4.MARGIN = A4.PRINT_MARGIN
+    # ★ LANDSCAPE (6 Dec 2026): the page's two sides swap for this sheet only and are handed back in `finally`,
+    # like the margin. The PDF is written after the swap is undone, so its resolution stays 300 dpi.
+    A4.PAGE_W, A4.PAGE_H = _keep_page[1], _keep_page[0]
     A4.CONTENT_W = A4.PAGE_W - 2 * A4.MARGIN
     try:
         W = A4.CONTENT_W
@@ -1126,10 +1134,10 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
                  f"last day with bills)" if _wk else "")
         title = A4._heading(
             W, f"{store} — team detail",
-            f"all {len(people)} on the books, "
+            f"{len(selling)} selling, "
             f"{'A–Z' if order == 'az' else 'biggest month first'}  ·  "
             f"{len(live)} sold in the "
-            f"last {ABSENT_DAYS} days  ·  {_wtxt}  ·  month and year to "
+            f"last {ABSENT_DAYS} days  ·  {'day = ' + format(pd.Timestamp(_day), '%d %b') + '  ·  ' if _day is not None else ''}{_wtxt}  ·  month and year to "
             f"{asof:%d %b %Y}  ·  # is the month rank"
             if _wk else f"as of {asof:%d %b %Y}")
 
@@ -1160,7 +1168,7 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
         pill_img2 = _pills(W, pills[4:]) if len(pills) > 4 else None
 
         cap = A4._caption(
-            W, "Everybody, on the week, the month and the year",
+            W, "Everybody selling, on the day, the week, the month and the year",
             "The star marks whoever TOPS a measure — week, month or year sales, most "
             "pieces, biggest bill, biggest basket, or the lowest single-piece "
             "share. A star is won on ONE measure, not on an overall score, "
@@ -1170,11 +1178,11 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
             "sales per bill · ABS is LINES per bill, not garments · SINGLE is "
             "the share of bills that left with one piece, so lower is better")
 
-        notes = ["The second table is a SIGNAL, not a record: this feed "
-                 "knows who BILLED, not who is employed, so somebody on "
-                 "leave, on a long sick note or moved off the floor lands "
-                 "there too. Each table carries its own subtotal; the grand "
-                 "total is the store."]
+        notes = []
+        if left_over:
+            notes.append(f"{len(left_over)} more on the books sold nothing this month or this year and are left "
+                         "off; their returns still count in the store TOTAL, so it can differ from the "
+                         "subtotal above it.")
         if meta.get("excluded"):
             notes.append(f"Rs {meta['excluded']:,.0f} of night-fill sale is not "
                          f"in this table — it belongs to nobody yet.")
@@ -1196,19 +1204,11 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
         # to make easy.
         sub_sell = group_total(L, df, asof, store, [r["id"] for r in selling],
                                "SUBTOTAL  ·  still selling", settled=_day)
-        sub_left = group_total(L, df, asof, store, [r["id"] for r in left_over],
-                               "SUBTOTAL  ·  probably gone", settled=_day)
         block, ptypes = [], []
         block += selling
         ptypes += ["person"] * len(selling)
         if sub_sell:
             block.append(sub_sell)
-            ptypes.append("subtotal")
-        n_first = len(block)
-        block += left_over
-        ptypes += ["person"] * len(left_over)
-        if sub_left:
-            block.append(sub_left)
             ptypes.append("subtotal")
         block.append(total)
         ptypes.append("grand" if "grand" in PP._ROW_BG else "subtotal")
@@ -1218,14 +1218,10 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
             W, f"Still selling  ·  {len(selling)}",
             "sold something this month AND this year  ·  "
             + ("A–Z" if order == "az" else "biggest month first"))
-        cap2 = A4._caption(
-            W, f"Probably no longer with us  ·  {len(left_over)}",
-            "nothing on the month, or nothing on the year  ·  "
-            + ("A–Z" if order == "az" else "biggest month first"))
         fixed = (title.height + 20 + pill_img.height + 12
                  + (pill_img2.height + 12 if pill_img2 else 0)
                  + cap.height + 8 + (note.height + 14 if note else 0) + 20
-                 + cap1.height + 8 + cap2.height + 8 + 20)
+                 + cap1.height + 8 + 20)
         # ★ THE FOOTER BAND IS PART OF THE PAGE. Fitting against
         # `PAGE_H - 2*MARGIN` ignored the ~9mm `_Sheet` reserves for the
         # footer, so the table was sized to a page slightly taller than the one
@@ -1237,7 +1233,7 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
         font_px, _p, m = _fit_table(disp, _D_MONEY, _D_PCT, _D_NUM, W,
                                     usable, fixed,
                                     whole=_D_WHOLE, sign=_D_SIGN,
-                                    extra_headers=1 if left_over else 0)
+                                    extra_headers=0)
 
         sheet = A4._Sheet(store, asof, "", bounded=True, footer=True)
         sheet.put(title, gap=20)
@@ -1249,7 +1245,7 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
             sheet.put(note, gap=14)
         # ★ THE PERIOD BLOCKS, keyed on where each column actually lands so the
         # bands follow the spec rather than a hard-coded count.
-        _band = {"WEEK": _BAND_DAY, "MTD": _BAND_MTD, "YTD": _BAND_YTD}
+        _band = {"DAY": _BAND_DAY, "WEEK": _BAND_WEEK, "MTD": _BAND_MTD, "YTD": _BAND_YTD}
         _colbg = {j: _band[c.split()[0]] for j, c in enumerate(_D_ORDER)
                   if c.split()[0] in _band}
 
@@ -1298,7 +1294,7 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
         # Colour only — see the note in `_render_chunk`. Bolding every zero in
         # three columns made the page read as heavy; the red already carries it.
         _cell_rules = tuple((c, _dead, _INK_DEAD, ("person",), False)
-                            for c in ("WEEK SALES", "MTD SALES", "YTD SALES"))
+                            for c in ("DAY SALES", "WEEK SALES", "MTD SALES", "YTD SALES"))
 
         _wm = A4._widen(m, W)
 
@@ -1314,16 +1310,17 @@ def detailed_sheet(L, df, asof, store, code=None, order="mtd", fmt="pdf"):
             return img
 
         sheet.put(cap1, gap=8)
-        sheet.put(_chunk(0, n_first), gap=20)
-        sheet.put(cap2, gap=8)
-        sheet.put(_chunk(n_first, len(block)), gap=20)
+        sheet.put(_chunk(0, len(block)), gap=20)
         # fmt="pages": the PIL pages, for `snapshots_a4.store_packs` to bind
         # behind the morning sheet. Footed here, inside the margin override.
-        out = sheet.images() if fmt == "pages" else sheet.pdf()
+        out = sheet.images()
         npages = len(sheet.pages)
     finally:
         _weights.__exit__(None, None, None)
         A4.MARGIN, A4.CONTENT_W, PP.PAD_Y = _keep
+        A4.PAGE_W, A4.PAGE_H = _keep_page
+    if fmt != "pages":
+        out = A4.pages_pdf(out)
 
     tag = f"{code}_" if code is not None else ""
     stem = (f"{asof:%Y-%m-%d}_{tag}"
