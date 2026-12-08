@@ -49,6 +49,7 @@ CATALOGUE = {
     "alterations": ("VFL 8", "Parking and alteration charges"),
     "books": ("VFL 9", "Collection books"),
     "night_report": ("ASM", "Night report"),           # 10 Nov 2026: ASM EAST / ASM SOUTH (VARIANT_CODES)
+    "portfolio_sheet": ("PORTFOLIO", "Portfolio store sheet"),   # 8 Dec 2026: PORTFOLIO SOUTH / EAST / ALL
     "stores_east": ("EAST", "Store sheet"),
     "stores_south": ("SOUTH", "Store sheet"),
 }
@@ -89,7 +90,10 @@ def file_name(words: str, day, ext: str) -> str:
 
 # A report whose regions carry their OWN codes, not letters (Manav, 10 Nov 2026: "ASM EAST AND ASM SOUTH, instead of
 # VFL 10A/B"). The bot's VARIANT_CODES.
-VARIANT_CODES = {("night_report", "East & NE"): "ASM EAST", ("night_report", "South"): "ASM SOUTH"}
+VARIANT_CODES = {("night_report", "East & NE"): "ASM EAST", ("night_report", "South"): "ASM SOUTH",
+                 # 8 Dec 2026: the region as one store (portfolio_sheet.py) — South, East & NE, all stores
+                 ("portfolio_sheet", "South"): "PORTFOLIO SOUTH", ("portfolio_sheet", "East & NE"): "PORTFOLIO EAST",
+                 ("portfolio_sheet", "ALL"): "PORTFOLIO ALL"}
 
 
 def name(rid: str, day, ext: str, *, label: str = "", letter: str = "", n: int | None = None,
