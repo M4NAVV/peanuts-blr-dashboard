@@ -50,3 +50,24 @@ def test_a_slab_missing_at_one_store_is_left_out_of_the_sum():
     row = pd.Series({"tableau_name": "South", "code": PS.CODE, "region": "South"})
     with PS._patched(L, None, SL, A4, SP, row, [1, 2], {1: "A", 2: "B"}, "South", {1: {"mtd": 1}, 2: {"mtd": 1}}):
         assert SL.for_store(PS.CODE, None) == {"B": 5.0}                 # A only at one store: absent, not partial
+
+
+def test_the_change_in_brackets_is_on_the_sm_sheets_only_and_undone_after():
+    """9 Dec 2026 (Manav): "if ABS degrows from 2.2 to 2, then it shows that and a small percentage of degrowth"."""
+    L, SL, A4, SP = _mods()
+    SN = types.SimpleNamespace(_fmt_kpi=lambda w, t, l: ("2.00", "was 2.20"))
+    orig = SN._fmt_kpi
+    row = pd.Series({"tableau_name": "South", "code": PS.CODE, "region": "South"})
+    t, l = {"abs": 2.0}, {"abs": 2.2}
+    with PS._patched(L, SN, SL, A4, SP, row, [1], {1: "A"}, "South", {}):
+        assert SN._fmt_kpi("abs", t, l) == ("2.00", "was 2.20 (-9.1%)")
+    assert SN._fmt_kpi is orig and SN._fmt_kpi("abs", t, l)[1] == "was 2.20"   # the managers' sheets: untouched
+
+
+def test_a_share_moves_in_points_and_bills_carry_both_changes():
+    t = {"bills": 157, "units": 297, "single": 88}
+    l = {"bills": 128, "units": 333, "single": 50}
+    assert PS.with_change("single", t, l, "was 39%") == "was 39% (+17 pts)"
+    assert PS.with_change("bills", t, l, "was 128 bills\n297 pieces, was 333") == \
+        "was 128 bills (+22.7%)\n297 pieces, was 333 (-10.8%)"
+    assert PS.with_change("abs", {"abs": 2.0}, {"abs": 0}, "was 0.00") == "was 0.00"        # no last year: no bracket

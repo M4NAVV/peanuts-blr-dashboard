@@ -66,6 +66,28 @@ def _frame(L, df, asof, region):
     return out, mine, lab_of, name
 
 
+def _pct(ty, ly):
+    return None if not ly else (ty - ly) / ly * 100
+
+
+def _br(v, unit="%"):
+    return "" if v is None else f" ({v:+.1f}{unit})" if unit == "%" else f" ({v:+.0f} {unit})"
+
+
+def with_change(which, t, l, sub: str) -> str:
+    """The card's 'was …' line with the change in brackets: 'was 2.20 (-9.1%)'."""
+    if which in ("sale", "abv", "abs", "asp"):
+        return sub + _br(_pct(t[which], l[which]))
+    if which == "bills":
+        first, _, second = sub.partition("\n")
+        return (first + _br(_pct(t["bills"], l["bills"]))
+                + ("\n" + second + _br(_pct(t["units"], l["units"])) if second else ""))
+    if which == "single" and t.get("bills") and l.get("bills"):
+        pts = t["single"] / t["bills"] * 100 - l["single"] / l["bills"] * 100
+        return sub + _br(pts, "pts")
+    return sub
+
+
 @contextlib.contextmanager
 def _patched(L, SN, SL, A4, SP, master_row, codes, lab_of, name, targets):
     """Feed the combined store to the generator for one build; restore everything after."""
@@ -73,6 +95,8 @@ def _patched(L, SN, SL, A4, SP, master_row, codes, lab_of, name, targets):
     from PIL import Image
     keep = {"master": L.load_store_master, "slabs": SL.for_store, "rv_in": A4.reviews_inputs,
             "reading": A4._reading, "fit": SP._fit_table, "new": A4._Sheet._new, "put": A4._Sheet.put}
+    if SN is not None:
+        keep["fmt"] = SN._fmt_kpi
     master = keep["master"]()
     m2 = pd.concat([master, master_row.to_frame().T], ignore_index=True)
     title = {"t": "morning briefing (continued)"}
@@ -139,7 +163,16 @@ def _patched(L, SN, SL, A4, SP, master_row, codes, lab_of, name, targets):
             self._new()
             top = cut
 
+    def _fmt(which, t, l):
+        """★ 9 Dec 2026 (Manav: "the data boxes to the bottom of the sheet … a small bracket with percentages … if ABS
+        degrows from 2.2 to 2, then it shows that and a small percentage of degrowth also"). The SM sheets ONLY — the
+        managers' store sheets keep the plain "was". A share (single-piece bills) moves in points, not percent."""
+        head, sub = keep["fmt"](which, t, l)
+        return head, with_change(which, t, l, sub)
+
     L.load_store_master = lambda: m2.copy()
+    if SN is not None:
+        SN._fmt_kpi = _fmt
     SL.for_store = _slabs
     A4.reviews_inputs = _rv_inputs
     A4._reading = _read
@@ -157,6 +190,8 @@ def _patched(L, SN, SL, A4, SP, master_row, codes, lab_of, name, targets):
         SP._fit_table = keep["fit"]
         A4._Sheet._new = keep["new"]
         A4._Sheet.put = keep["put"]
+        if SN is not None:
+            SN._fmt_kpi = keep["fmt"]
 
 
 def build(L, df, asof, region) -> tuple[bytes, list[str]]:
