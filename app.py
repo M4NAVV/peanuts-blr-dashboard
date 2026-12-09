@@ -3006,7 +3006,7 @@ _TAB_LABELS = [
     # ★ 13 Nov 2026: hidden, the intake form is discontinued; returns with intake_brands.IN_USE.
     *(["📝 Intake vs Tableau"] if __import__("intake_brands").in_use() else []),
     "📋 MTD / YTD Report", "📉 Degrowth", "🔎 Degrowth Drivers",
-    "💸 DB REPORTS", "🌸 Mohey Mix", "⭐ Google Reviews", "🗓️ Day calendar",
+    "💸 DB REPORTS", "🌸 Mohey Area Vs Sales %", "⭐ Google Reviews", "🗓️ Day calendar",
     "🧑‍🤝‍🧑 Gender G/D", "🏷️ Brand G/D", "🏬 Store × Brand G/D",
     "⚖️ Gender Mix",
     "📊 Executive", "🎯 Day Targets", "🏙️ City-wise G/D", "📅 Monthly Contribution",
@@ -4543,9 +4543,9 @@ if nav == "💸 DB REPORTS":
 # ★ 8 Dec 2026 (Manav: "create a new report in VFL with region wise block | daily whatsapp needed"); the same
 # functions draw the WhatsApp copy (sender VFL 10), so the screen and the morning pack cannot differ.
 # =========================================================================== #
-if nav == "🌸 Mohey Mix":
+if nav == "🌸 Mohey Area Vs Sales %":
     import mohey_mix as MM
-    st.subheader("🌸 Mohey Mix  ·  TTM  ·  area, sales, growth and productivity, store and Mohey")
+    st.subheader("🌸 Mohey Area Vs Sales %  ·  TTM  ·  area, sales, growth and productivity, store and Mohey")
     st.caption(
         "**TTM = the 365 days to the latest data day** (Manav, 9 Dec 2026: TTM, nothing else). **NSV = sale incl. "
         "GST** and **Mohey = the Mohey brand line** — the BLR stores SA sheet's definitions. Productivity = NSV ÷ "
@@ -4559,14 +4559,14 @@ if nav == "🌸 Mohey Mix":
     if _t.empty:
         st.info("No sales in the last 365 days.")
     else:
-        st.image(MM.render(MM.blocks(_t), f"MOHEY MIX — TTM  ·  {_s:%d %b %Y} to {_e:%d %b %Y} (365 days)"),
+        st.image(MM.render(MM.blocks(_t), f"MOHEY AREA VS SALES % — TTM  ·  {_s:%d %b %Y} to {_e:%d %b %Y} (365 days)"),
                  width="stretch")
         _n = MM._notes(_t)
         if _n:
             st.caption(_n)
     if st.button("📄 Build the PDF", key="mohey_mix_pdf"):
         import report_names as RN
-        _name, _pdf = RN.named("mohey_mix", MM.build_pdf(_m_src, _m_asof), _m_asof)   # VFL 10 · Mohey mix · dd-mm-yyyy
+        _name, _pdf = RN.named("mohey_mix", MM.build_pdf(_m_src, _m_asof), _m_asof)   # VFL 10 · Mohey Area Vs Sales % · dd-mm-yyyy
         st.download_button("⬇️ Download", _pdf, file_name=_name, mime="application/pdf", key="mohey_mix_dl")
 
 # =========================================================================== #

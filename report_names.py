@@ -48,7 +48,7 @@ CATALOGUE = {
     "festive_vfl": ("VFL 7", "Festive run-up VFL"),
     "alterations": ("VFL 8", "Parking and alteration charges"),
     "books": ("VFL 9", "Collection books"),
-    "mohey_mix": ("VFL 10", "Mohey mix"),               # 8 Dec 2026: mohey_mix.py, also the 🌸 Mohey Mix tab
+    "mohey_mix": ("VFL 10", "Mohey Area Vs Sales %"),   # 8 Dec 2026 mohey_mix.py; renamed 9 Dec 2026 (Manav) from "Mohey mix"
     "night_report": ("ASM", "Night report"),           # 10 Nov 2026: ASM EAST / ASM SOUTH (VARIANT_CODES)
     "portfolio_sheet": ("SM", "Store sheet"),           # 9 Dec 2026: SM EAST / SM SOUTH / SM OVERALL (VFL data, VFL pack)
     "basket": ("BASKET", "Basket and single bills"),     # 9 Dec 2026: BASKET EAST / BASKET SOUTH / BASKET OVERALL

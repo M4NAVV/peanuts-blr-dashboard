@@ -82,6 +82,19 @@ def lines(L, tab, region) -> list[dict]:
     return out
 
 
+# ★ 9 Dec 2026 (Manav: "if a store is below 2 in basket, and above 50 in single bills, it goes red"). Cell by cell,
+# MTD and YTD each on their own, totals too.
+BASKET_MIN, SINGLE_MAX = 2.0, 50.0
+BAD_BG = (253, 228, 228)
+
+
+def breach(key: str, v) -> bool:
+    if v is None or pd.isna(v):
+        return False
+    # judged on the number AS PRINTED: 1.996 prints "2.00" and must not show red as if below 2
+    return round(v, 2) < BASKET_MIN if key.endswith("basket") else round(v, 1) > SINGLE_MAX
+
+
 def render(rows, title):
     import report_td as R
     n = lambda v, f: "" if v is None or pd.isna(v) else f.format(v)
@@ -95,8 +108,11 @@ def render(rows, title):
         bold = r["kind"] != "store"
         vals = [r["store"], n(r["m_basket"], "{:.2f}"), n(r["y_basket"], "{:.2f}"),
                 n(r["m_single"], "{:.1f}%"), n(r["y_single"], "{:.1f}%")]
-        grid.append(([R.cell(v, align=a, fill=fill, bold=bold) for v, (_, a) in zip(vals, COLS)], R.ROW_H))
-    grid.append(([R.cell("Basket = pieces per bill  ·  single bill = share of bills with one piece  ·  open stores",
+        bad = [False, *(breach(k, r.get(k)) for k in ("m_basket", "y_basket", "m_single", "y_single"))]
+        grid.append(([R.cell(v, align=a, fill=BAD_BG if x else fill, bold=bold or x, ink=R.NEG_INK if x else R.INK)
+                      for v, (_, a), x in zip(vals, COLS, bad)], R.ROW_H))
+    grid.append(([R.cell("Basket = pieces per bill  ·  single bill = share of bills with one piece  ·  red = basket "
+                         "below 2.00 or single bills above 50%  ·  open stores",
                          align="l", span=len(COLS), wrap=True)], R.ROW_H))
     return R._draw_grid([h for h, _ in COLS], grid, title=title, landscape=False)
 

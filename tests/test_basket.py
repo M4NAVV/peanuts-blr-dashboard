@@ -28,3 +28,11 @@ def test_a_total_pools_the_bills_not_the_store_ratios(monkeypatch):
     assert seen[-1] == ["A", "B"] and t["m_basket"] == 10.0              # one pooled slice of both stores' rows
     rows = B.lines(L, tab, "ALL")
     assert [r["kind"] for r in rows] == ["head", "store", "store", "total", "grand"]
+
+
+def test_red_below_two_pieces_or_above_half_single_bills():
+    """9 Dec 2026 (Manav): "below 2 in basket, and above 50 in single bills, it goes red"."""
+    assert B.breach("m_basket", 1.99) and not B.breach("y_basket", 2.0)
+    assert B.breach("m_single", 50.1) and not B.breach("y_single", 50.0)
+    assert not B.breach("m_basket", None)
+    assert not B.breach("m_basket", 1.996) and not B.breach("m_single", 50.04)   # prints 2.00 / 50.0%: not red

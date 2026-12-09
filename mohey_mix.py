@@ -1,4 +1,4 @@
-"""MOHEY MIX — store and Mohey area, sales, growth and productivity, region by region (8 Dec 2026).
+"""MOHEY AREA VS SALES % (was "Mohey Mix"; renamed by Manav, 9 Dec 2026) — store and Mohey area, sales, growth and productivity, region by region (8 Dec 2026).
 
 Manav, 8 Dec 2026, with "BLR stores - Details SA.xlsx" (sheet "Mohey Mix") and "MOHEY AREA.xlsx": "Pls create a new
 report in VFL with region wise block | daily whatsapp needed". His answers: part of the morning WhatsApp pack;
@@ -232,14 +232,14 @@ def build_pdf(df: pd.DataFrame, asof, basis_label: str = "") -> tuple[str, bytes
     start, asof = ttm_window(asof)
     tab = table(L, df, start, asof, asof, from_takeover=False)
     floor = pd.Timestamp(df["date"].min()) + pd.DateOffset(years=1)
-    img = render(blocks(tab), f"MOHEY MIX — TTM  ·  {start:%d %b %Y} to {asof:%d %b %Y} (365 days)")
+    img = render(blocks(tab), f"MOHEY AREA VS SALES % — TTM  ·  {start:%d %b %Y} to {asof:%d %b %Y} (365 days)")
     note = _notes(tab)
     pages = [(f"Red = Mohey sale % below Mohey area % · GOLY from {floor:%d %b %Y}, South 19 Apr"
               + (f" {note}" if note else ""), img)]
     with R._LOCK:
         pdf = R._pdf_from(pages, f"As of {asof:%d %b %Y} · NSV incl. GST · South TTM incl. previous operator"
                           + (f" · {basis_label}" if basis_label else ""))
-    return (f"VFL MOHEY MIX TTM {asof:%d %b %Y}.pdf".upper(), pdf)
+    return (f"VFL MOHEY AREA VS SALES TTM {asof:%d %b %Y}.pdf".upper(), pdf)
 
 
 if __name__ == "__main__":
