@@ -1,8 +1,9 @@
 """PORTFOLIO STORE SHEETS — the manager pack ("Store sheet") for a whole region as if it were ONE store (8 Dec 2026).
 
 Manav, 8 Dec 2026: "can u make this same report for me, but at a south portfolio level" → "east also, and one
-combined" → "u can push this for morning pack daily which is the director pack". Three files a morning: South,
-East & NE, and all stores (PORTFOLIO SOUTH / EAST / ALL in the WhatsApp sender).
+combined" → "u can push this for morning pack daily which is the director pack". Three files a morning: East & NE,
+South and all stores — SM EAST / SM SOUTH / SM OVERALL, in the VFL PDFs of the WhatsApp pack (9 Dec 2026: "these are
+part of VFL pack, not portfolio pack, since its only VFL data").
 
 ★ THE STORE SHEET'S OWN GENERATOR, UNCHANGED. Only its INPUTS are combined: the region's stores' rows relabelled as one
 store (code 999), their month/year targets and A/B/C slabs summed (a slab kept only when every store with a target
@@ -213,7 +214,7 @@ def build(L, df, asof, region) -> tuple[bytes, list[str]]:
 
 
 def region_pdfs(L, df, asof) -> tuple[list, list]:
-    """[(file name, PDF, tag)] for South, East & NE, all stores — the sender's PORTFOLIO SOUTH / EAST / ALL."""
+    """[(file name, PDF, tag)] for South, East & NE, all stores — the sender's SM SOUTH / SM EAST / SM OVERALL."""
     import report_names as RN
     out, failed = [], []
     for region, _name, tag in REGIONS:
