@@ -51,6 +51,7 @@ CATALOGUE = {
     "mohey_mix": ("VFL 10", "Mohey mix"),               # 8 Dec 2026: mohey_mix.py, also the 🌸 Mohey Mix tab
     "night_report": ("ASM", "Night report"),           # 10 Nov 2026: ASM EAST / ASM SOUTH (VARIANT_CODES)
     "portfolio_sheet": ("SM", "Store sheet"),           # 9 Dec 2026: SM EAST / SM SOUTH / SM OVERALL (VFL data, VFL pack)
+    "basket": ("BASKET", "Basket and single bills"),     # 9 Dec 2026: BASKET EAST / BASKET SOUTH / BASKET OVERALL
     "stores_east": ("EAST", "Store sheet"),
     "stores_south": ("SOUTH", "Store sheet"),
 }
@@ -95,7 +96,10 @@ VARIANT_CODES = {("night_report", "East & NE"): "ASM EAST", ("night_report", "So
                  # the region as one store (portfolio_sheet.py). ★ 9 Dec 2026 (Manav: "rename these, as VFL … name it
                  # SM EAST, SM SOUTH, SM OVERALL … part of VFL pack, not portfolio pack, since its only VFL data")
                  ("portfolio_sheet", "East & NE"): "SM EAST", ("portfolio_sheet", "South"): "SM SOUTH",
-                 ("portfolio_sheet", "ALL"): "SM OVERALL"}
+                 ("portfolio_sheet", "ALL"): "SM OVERALL",
+                 # 9 Dec 2026: pieces per bill + single-piece bills, MTD and YTD (basket.py)
+                 ("basket", "East & NE"): "BASKET EAST", ("basket", "South"): "BASKET SOUTH",
+                 ("basket", "ALL"): "BASKET OVERALL"}
 
 
 def name(rid: str, day, ext: str, *, label: str = "", letter: str = "", n: int | None = None,
