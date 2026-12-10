@@ -249,7 +249,7 @@ def build(L, df, asof, region) -> tuple[bytes, list[str]]:
 
 
 def region_pdfs(L, df, asof) -> tuple[list, list]:
-    """[(file name, PDF, tag)] for South, East & NE, all stores — the sender's SM SOUTH / SM EAST / SM OVERALL."""
+    """[(file name, PDF, tag)] for South, East & NE, all stores — the sender's VFL 11 SOUTH / EAST / OVERALL."""
     import report_names as RN
     out, failed = [], []
     for region, _name, tag in REGIONS:

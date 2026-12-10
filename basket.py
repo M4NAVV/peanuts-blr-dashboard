@@ -118,7 +118,7 @@ def render(rows, title):
 
 
 def region_pdfs(L, df, asof) -> tuple[list, list]:
-    """[(file name, PDF, tag)] for East & NE, South and overall — the sender's BASKET EAST / SOUTH / OVERALL."""
+    """[(file name, PDF, tag)] for East & NE, South and overall — the sender's VFL 12 EAST / SOUTH / OVERALL."""
     import report_names as RN
     import report_td as R
     asof = pd.Timestamp(asof)
