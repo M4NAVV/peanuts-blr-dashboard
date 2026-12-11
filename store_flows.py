@@ -120,15 +120,18 @@ def parse(texts: dict) -> dict:
     return {"orders": orders, "grt": grt}
 
 
-def inputs():
-    """Every store's newest three files, read once per run. Raises when the shared drives cannot be read."""
+def fetch(kinds=KINDS) -> dict:
+    """{kind: {code: csv text}} — every store's NEWEST file of each kind, from the shared drives. Only files written in
+    the last 4 days are listed (listing every nightly copy ever kept took ~2 minutes, 11 Dec 2026) and they are
+    downloaded 8 at a time, one Drive client per thread (~75 files one after another took ~110 s)."""
     import re
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
     import tailoring as TLR
     svc = TLR.drive(TLR.creds_path())
-    # only files written in the last 4 days: listing every nightly copy ever kept took ~2 minutes (11 Dec 2026)
     since = (dt.datetime.utcnow() - dt.timedelta(days=4)).strftime("%Y-%m-%dT%H:%M:%S")
-    texts = {}
-    for kind in KINDS:
+    found = {}
+    for kind in kinds:
         newest, tok = {}, None
         while True:
             r = svc.files().list(q=f"name contains '{kind}_' and modifiedTime > '{since}' and trashed = false",
@@ -144,11 +147,7 @@ def inputs():
             tok = r.get("nextPageToken")
             if not tok:
                 break
-        texts[kind] = newest
-    # ★ downloads in parallel, one Drive client per thread (the client is not thread-safe): ~75 files one after
-    # another took ~110 s; 8 at a time ~15 s
-    import threading
-    from concurrent.futures import ThreadPoolExecutor
+        found[kind] = newest
     local = threading.local()
 
     def get(fid):
@@ -156,13 +155,18 @@ def inputs():
             local.svc = TLR.drive(TLR.creds_path())
         return local.svc.files().get_media(fileId=fid, supportsAllDrives=True).execute().decode("utf-8-sig", "replace")
 
-    jobs = [(kind, c, v[2]) for kind, d in texts.items() for c, v in d.items()]
+    jobs = [(kind, c, v[2]) for kind, d in found.items() for c, v in d.items()]
     with ThreadPoolExecutor(max_workers=8) as ex:
         got = list(ex.map(lambda j: get(j[2]), jobs))
-    out = {k: {} for k in KINDS}
+    out = {k: {} for k in kinds}
     for (kind, c, _), text in zip(jobs, got):
         out[kind][c] = text
-    return parse(out)
+    return out
+
+
+def inputs():
+    """Every store's newest three files, read once per run. Raises when the shared drives cannot be read."""
+    return parse(fetch(KINDS))
 
 
 def _windows(asof: dt.date):

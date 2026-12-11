@@ -1,5 +1,5 @@
 """basket (9 Dec 2026): totals pool the region's bills — never an average of store ratios — and the three files are
-named VFL 12 EAST / SOUTH / OVERALL (10 Dec 2026; were BASKET …). No feed needed."""
+named VFL 12a / 12b / 12c (11 Dec 2026; were VFL 12 EAST / SOUTH / OVERALL, before that BASKET …). No feed needed."""
 import types
 
 import pandas as pd
@@ -9,7 +9,7 @@ import report_names as RN
 
 
 def test_three_regions_have_their_own_codes():
-    assert [RN.VARIANT_CODES[("basket", r)] for r, _ in B.REGIONS] == ["VFL 12 EAST", "VFL 12 SOUTH", "VFL 12 OVERALL"]
+    assert [RN.VARIANT_CODES[("basket", r)] for r, _ in B.REGIONS] == ["VFL 12a", "VFL 12b", "VFL 12c"]
 
 
 def test_a_total_pools_the_bills_not_the_store_ratios(monkeypatch):

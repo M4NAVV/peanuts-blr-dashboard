@@ -9,7 +9,7 @@ bucket, and names the file it sends
     <CODE> · <Name> · DD-MM-YYYY.<ext>          e.g.  VFL 2 · Graph analysis VFL · 09-11-2026.pdf
 
   OVR 1–9      the Overall PDFs          VFL IMG 1–5   the VFL morning images
-  VFL 1–12     the VFL PDFs (VFL 11 / VFL 12 by region: EAST, SOUTH, OVERALL), then ASM EAST / ASM SOUTH (the night report)              EAST n / SOUTH n   the store sheets, alphabetical in the region
+  VFL 1–14     the VFL PDFs (regions lettered: VFL 11a/b/c, VFL 12a/b/c = East & NE / South / Overall), then ASM EAST / ASM SOUTH (the night report)              EAST n / SOUTH n   the store sheets, alphabetical in the region
 
 A report with several files that day takes letters (OVR 7a, 7b … for the festive run-ups, OVR 8a/8b for Google
 reviews by region). The date is the DATA day the report is built to, never the clock.
@@ -52,6 +52,8 @@ CATALOGUE = {
     "night_report": ("ASM", "Night report"),           # 10 Nov 2026: ASM EAST / ASM SOUTH (VARIANT_CODES)
     "portfolio_sheet": ("VFL 11", "Store sheet"),       # 9 Dec 2026 SM EAST/SOUTH/OVERALL; 10 Dec 2026 (Manav) numbered: VFL 11 EAST / SOUTH / OVERALL
     "basket": ("VFL 12", "Basket and single bills"),     # 9 Dec 2026 BASKET EAST/…; 10 Dec 2026 (Manav) numbered: VFL 12 EAST / SOUTH / OVERALL
+    "loyalty": ("VFL 13", "Loyalty"),                     # 11 Dec 2026 loyalty_report.py (Manav: "regular. part of the VFL pack")
+    "flows": ("VFL 14", "Online orders, transfers & stock out"),   # 11 Dec 2026 store_flows_report.py — the back-office report
     "stores_east": ("EAST", "Store sheet"),
     "stores_south": ("SOUTH", "Store sheet"),
 }
@@ -95,11 +97,17 @@ def file_name(words: str, day, ext: str) -> str:
 VARIANT_CODES = {("night_report", "East & NE"): "ASM EAST", ("night_report", "South"): "ASM SOUTH",
                  # the region as one store (portfolio_sheet.py). ★ 9 Dec 2026 (Manav: "rename these, as VFL … name it
                  # SM EAST, SM SOUTH, SM OVERALL … part of VFL pack, not portfolio pack, since its only VFL data")
-                 ("portfolio_sheet", "East & NE"): "VFL 11 EAST", ("portfolio_sheet", "South"): "VFL 11 SOUTH",
-                 ("portfolio_sheet", "ALL"): "VFL 11 OVERALL",
+                 # ★ 11 Dec 2026 (Manav: "the VFL 11, AND VFL 12 reports are also not sub numbered properly … so its
+                 # uniform all our morning whatsapps"): lettered like every other sub-report (OVR 7a, VFL 7a) — VFL 11a/b/c,
+                 # VFL 12a/b/c — with the region in brackets (VARIANT_LABELS). Were "VFL 11 EAST" etc. (10 Dec).
+                 ("portfolio_sheet", "East & NE"): "VFL 11a", ("portfolio_sheet", "South"): "VFL 11b",
+                 ("portfolio_sheet", "ALL"): "VFL 11c",
                  # 9 Dec 2026: pieces per bill + single-piece bills, MTD and YTD (basket.py)
-                 ("basket", "East & NE"): "VFL 12 EAST", ("basket", "South"): "VFL 12 SOUTH",
-                 ("basket", "ALL"): "VFL 12 OVERALL"}
+                 ("basket", "East & NE"): "VFL 12a", ("basket", "South"): "VFL 12b", ("basket", "ALL"): "VFL 12c"}
+# the words in brackets after a lettered region code: "VFL 11a · Store sheet (East & NE)"
+VARIANT_LABELS = {("portfolio_sheet", "East & NE"): "East & NE", ("portfolio_sheet", "South"): "South",
+                  ("portfolio_sheet", "ALL"): "Overall", ("basket", "East & NE"): "East & NE", ("basket", "South"): "South",
+                  ("basket", "ALL"): "Overall"}
 
 
 def name(rid: str, day, ext: str, *, label: str = "", letter: str = "", n: int | None = None,
@@ -112,8 +120,8 @@ def name(rid: str, day, ext: str, *, label: str = "", letter: str = "", n: int |
     store   a store sheet: "EAST 4 · Store sheet, Malda"
     """
     _code, base = CATALOGUE[rid]
-    if code:                                   # a region with its own code: "ASM EAST · Night report"
-        return file_name(f"{code} · {base}", day, ext)
+    if code:                                   # a region with its own code: "ASM EAST · Night report",
+        return file_name(f"{code} · {base}" + (f" ({label})" if label else ""), day, ext)   # "VFL 11a · Store sheet (East & NE)"
     code = _code
     if n is not None:
         code = f"{code} {n}"

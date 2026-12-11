@@ -249,7 +249,7 @@ def build(L, df, asof, region) -> tuple[bytes, list[str]]:
 
 
 def region_pdfs(L, df, asof) -> tuple[list, list]:
-    """[(file name, PDF, tag)] for South, East & NE, all stores — the sender's VFL 11 SOUTH / EAST / OVERALL."""
+    """[(file name, PDF, tag)] for South, East & NE, all stores — the sender's VFL 11a / 11b / 11c (East & NE / South / Overall)."""
     import report_names as RN
     out, failed = [], []
     for region, _name, tag in REGIONS:
@@ -260,7 +260,7 @@ def region_pdfs(L, df, asof) -> tuple[list, list]:
             continue
         failed += [f"{region}: {x}" for x in f]
         if pdf:
-            out.append((RN.name("portfolio_sheet", asof, ".pdf", code=RN.VARIANT_CODES[("portfolio_sheet", tag)]),
+            out.append((RN.name("portfolio_sheet", asof, ".pdf", code=RN.VARIANT_CODES[("portfolio_sheet", tag)], label=RN.VARIANT_LABELS[("portfolio_sheet", tag)]),
                         pdf, tag))
     return out, failed
 

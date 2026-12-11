@@ -1,0 +1,354 @@
+"""Back-office report: online orders, store transfers and stock out for EVERY VFL store, with rupees (Manav, 11 Dec
+2026: "we need another report for the backoffice also with the same data fields, which is a comphrehensive report for
+all VFL stores, and has ruppee figures … u can decide the format given our usual styles").
+
+★ 11 Dec 2026 later (Manav: "we also need it in a format that makes it easy to follow up with stores, and dont
+highlight it red, just the font red is enough … how many are still open with less than 2 days, and all that"): a
+FOLLOW-UP page comes first (open items by age, per store) and a CHASE LIST closes the report (every order / request to
+chase now, store by store); late rows are red INK, no fill.
+
+The same data and the same rules as the managers' last page (store_flows.py), in the house report style (report_td:
+region blocks, region subtotal on blue, OVERALL on yellow, landscape A4):
+  0. Follow-up                  per store: Browntape open 0–2 days / not packed 3–7 / 8–30 / over 30 days; transfers
+                                due in 2 days / open, due later / past due 1–7 / 8–30 / over 30; to chase now; oldest
+  1. Online orders (Browntape)  MTD + YTD: orders, packed, packed %, open (2 days or less), likely rejected, and the
+                                likely-rejected value at MRP
+  2. Store transfers (STF)      MTD + YTD: requests, packed, packed %, open (before due date), past due, past-due value
+                                at MRP
+  3. Stock out (GRTs)           MTD by destination (VFL / our stores / other franchisees): pieces and ₹ incl. GST; YTD
+                                total pieces and ₹
+A store row with something late this month is set in red ink. Values: orders and requests at MRP (the advice's RSP × qty —
+no invoice exists yet); GRTs at the invoice value incl. GST (the GRT tab's number).
+
+    python store_flows_report.py [out.pdf]
+"""
+from __future__ import annotations
+
+import datetime as dt
+import os
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+import store_flows as FL
+
+HERE = Path(__file__).resolve().parent
+REGIONS = ("East & NE", "South")
+
+
+def _stores(inp=None):
+    """[(code, name, region)] VFL stores in the store master, by region then name — only stores whose agent sends the
+    files (a closed store in the master, e.g. Vega Circle, is left out rather than counted as "none")."""
+    import grt as GRT
+    live = None
+    if inp is not None:
+        live = set(inp["grt"]["code"]) | set(inp["orders"]["code"])
+    # ★ the pack's own store names ("Grand Kamraj Road", "Siliguri 2" — the store master's tableau_name, as BASKET / VFL 10)
+    short = {}
+    try:
+        m = pd.read_csv(HERE / "store_master.csv")
+        short = dict(zip(m["code"].astype(int), m["tableau_name"].astype(str)))
+    except Exception:
+        pass
+    out = [(c, short.get(c, n), r) for c, (n, r) in GRT.stores().items() if r in REGIONS and (live is None or c in live)]
+    return sorted(out, key=lambda x: (REGIONS.index(x[2]), x[1]))
+
+
+def _money(v):
+    import festive_admin as FADM
+    return "" if v is None or (isinstance(v, float) and pd.isna(v)) else ("0" if not v else FADM.money(v, 2))
+
+
+def _pct(a, b):
+    return f"{a / b * 100:.1f}%" if b else ""
+
+
+def _int(v):
+    return "" if v is None else f"{int(v):,}"
+
+
+# ---------------------------------------------------------------- figures
+def order_figs(inp, code, asof, kind):
+    """{"M": {...}, "Y": {...}} — counts and late value for the month and the year, or None when the store has none."""
+    o = FL.order_rows(inp, code, asof, kind, with_value=True)
+    if isinstance(o, list) or o.empty:
+        return None
+    asof = pd.Timestamp(asof).date()
+    wins = {k: (a, b) for k, a, b, _ in FL._windows(asof) if k in ("MTD", "YTD")}
+    out = {}
+    for k, (a, b) in wins.items():
+        w = o[(o["date"] >= a) & (o["date"] <= b)]
+        n, p, late = len(w), int(w["packed"].sum()), int(w["late"].sum())
+        out[k[0]] = {"n": n, "pk": p, "op": n - p - late, "late": late,
+                     "lv": float(w.loc[w["late"], "open_value"].sum())}     # MRP of the items still not packed
+    return out
+
+
+def grt_figs(inp, code, asof):
+    rows, tot = FL.grt_rows(inp, code, asof)
+    by = {r["d"]: r for r in rows}
+    g = lambda d, k: by.get(d, {}).get(k)
+    return {"vq": g("To VFL", "MTDq"), "vv": g("To VFL", "MTDv"),
+            "sq": g("To our stores", "MTDq"), "sv": g("To our stores", "MTDv"),
+            "fq": g("To other franchisees", "MTDq"), "fv": g("To other franchisees", "MTDv"),
+            "nq": g("Destination not known", "MTDq"), "nv": g("Destination not known", "MTDv"),
+            "tq": tot["MTDq"], "tv": tot["MTDv"], "yq": tot["YTDq"], "yv": tot["YTDv"]}
+
+
+def _add(acc, f):
+    for k, v in f.items():
+        if isinstance(v, dict):
+            _add(acc.setdefault(k, {}), v)
+        elif v is not None:
+            acc[k] = acc.get(k, 0) + v
+    return acc
+
+
+# ---------------------------------------------------------------- cards (house CARD style — house_card)
+# ★ 11 Dec 2026: Manav chose the WhatsApp card look for these reports ("the design and style could still be better" →
+# three drawings → "B"). Each page a card: green header, headline tiles, one table with region bands, region TOTAL,
+# OVERALL TOTAL in green, red ink only on the late figure, the explanation in the footer.
+CHASE_DAYS = 30
+D = "–"
+WIDTH = 1300
+LIST_ROWS = 30
+
+
+def _z(v):
+    return _int(v) if v else D
+
+
+def _m(v):
+    return _money(v) if v else D
+
+
+def _flat(f):
+    return {f"{k}_{x}": v for k, d in f.items() for x, v in d.items()}
+
+
+def _banded(stores, fig, vals):
+    """→ (rows, overall figures): region band, its stores, '<REGION> TOTAL', and finally 'OVERALL TOTAL'."""
+    rows, overall = [], {}
+    for region in REGIONS:
+        lines, sub = [], {}
+        for code, name, reg in stores:
+            if reg != region:
+                continue
+            f = fig(code)
+            if f is None:
+                continue
+            v, red = vals(f, name)
+            lines.append({"kind": "store", "vals": v, "red": red})
+            _add(sub, f)
+        if not lines:
+            continue
+        rows += [{"kind": "band", "vals": [region.upper()]}] + lines + [{"kind": "sub", "vals": vals(sub, f"{region.upper()} TOTAL")[0]}]
+        _add(overall, sub)
+    rows.append({"kind": "grand", "vals": vals(overall, "OVERALL TOTAL")[0]})
+    return rows, overall
+
+
+def _when(asof, label="As of"):
+    return (label, f"{pd.Timestamp(asof):%d.%m.%Y}")
+
+
+def card_follow(inp, asof, stores):
+    import house_card as HC
+
+    def fig(code):
+        f = follow_figs(inp, code, asof)
+        return {"a": f["bt0"], "b": f["bt7"] + f["bt30"], "c": f["st2"], "d": f["st7"] + f["st30"], "n": f["n"],
+                "v": f["v"], "o": f["btold"] + f["stold"]}
+
+    def vals(f, name):
+        return ([name, _z(f["a"]), _z(f["b"]), _z(f["c"]), _z(f["d"]), _z(f["n"]), _m(f["v"]), _z(f["o"])],
+                {i for i, k in ((2, "b"), (4, "d")) if f[k]})
+    rows, o = _banded(stores, fig, vals)
+    cols = [("Store", "l"), ("Online open 0–2 days", "r"), ("Online not packed 3–30 days", "r"), ("Transfers due in 2 days", "r"),
+            ("Transfers late 1–30 days", "r"), ("To chase", "r"), ("Value (MRP)", "r"), ("Older than 30 days", "r")]
+    tiles = [("To chase", _z(o.get("n")), bool(o.get("n"))), ("Their value (MRP)", _m(o.get("v"))),
+             ("Online not packed", _z(o.get("b")), bool(o.get("b"))), ("Transfers late", _z(o.get("d")), bool(o.get("d")))]
+    return HC.card("Online orders & transfers", "Follow-up — what is open", _when(asof), tiles, HC.grid(cols, rows, dense=True),
+                   "To chase = online orders not packed 3–30 days after assignment + transfers due within 2 days or 1–30 "
+                   "days late · value = MRP of the pieces not packed · older than 30 days = counted, not chased · red = late",
+                   WIDTH)
+
+
+def card_orders(inp, asof, stores, kind):
+    import house_card as HC
+
+    def fig(code):
+        f = order_figs(inp, code, asof, kind)
+        return None if f is None else _flat(f)
+
+    def vals(f, name):
+        return ([name, _z(f.get("M_n")), _pct(f.get("M_pk", 0), f.get("M_n", 0)) or D, _z(f.get("M_late")), _z(f.get("Y_n")),
+                 _pct(f.get("Y_pk", 0), f.get("Y_n", 0)) or D, _z(f.get("Y_late")), _m(f.get("Y_lv"))],
+                {3} if f.get("M_late") else set())
+    rows, o = _banded(stores, fig, vals)
+    fy0 = FL._windows(pd.Timestamp(asof).date())[2][1]
+    if kind == "bt":
+        missing = [n for c, n, r in stores if order_figs(inp, c, asof, "bt") is None]
+        cols = [("Store", "l"), ("MTD orders", "r"), ("MTD packed", "r"), ("MTD likely rejected", "r"), ("YTD orders", "r"),
+                ("YTD packed", "r"), ("YTD likely rejected", "r"), ("YTD rejected value (MRP)", "r")]
+        tiles = [("Orders this month", _z(o.get("M_n"))), ("Packed", _pct(o.get("M_pk", 0), o.get("M_n", 0)) or D),
+                 ("Likely rejected", _z(o.get("M_late")), bool(o.get("M_late"))), ("This year, rejected (MRP)", _m(o.get("Y_lv")))]
+        return HC.card("Online orders · Browntape", "Online orders — overall", (f"MTD · YTD from {fy0:%d %b}", f"{pd.Timestamp(asof):%d.%m.%Y}"),
+                       tiles, HC.grid(cols, rows),
+                       "Likely rejected = not packed 2 days after assignment (the POS does not record a rejection) · packed = "
+                       "every piece packed · value = MRP of the pieces not packed · red = this month"
+                       + (f" · no Browntape orders this year at {len(missing)} stores" if missing else ""), WIDTH)
+    cols = [("Store", "l"), ("MTD requests", "r"), ("MTD packed", "r"), ("MTD late", "r"), ("YTD requests", "r"),
+            ("YTD packed", "r"), ("YTD late", "r"), ("YTD late value (MRP)", "r")]
+    tiles = [("Requests this month", _z(o.get("M_n"))), ("Packed", _pct(o.get("M_pk", 0), o.get("M_n", 0)) or D),
+             ("Late this year", _z(o.get("Y_late")), bool(o.get("Y_late"))), ("Late value (MRP)", _m(o.get("Y_lv")))]
+    return HC.card("Store transfers · STF", "Store transfers — overall", (f"MTD · YTD from {fy0:%d %b}", f"{pd.Timestamp(asof):%d.%m.%Y}"),
+                   tiles, HC.grid(cols, rows, dense=True),
+                   "VFL's requests to send stock to another store · late = not packed by the request's own due date · packed "
+                   "= every piece packed · value = MRP of the pieces not packed · red = late this month", WIDTH)
+
+
+def card_grt(inp, asof, stores):
+    import house_card as HC
+
+    def fig(code):
+        f = grt_figs(inp, code, asof)
+        return None if not f["yq"] else {k: (v or 0) for k, v in f.items()}
+
+    def vals(f, name):
+        return [name, _z(f["tq"]), _m(f["vv"]), _m(f["sv"]), _m(f["fv"]), _m(f["tv"]), _z(f["yq"]), _m(f["yv"])], set()
+    rows, o = _banded(stores, fig, vals)
+    cols = [("Store", "l"), ("MTD pcs", "r"), ("MTD to VFL", "r"), ("MTD to our stores", "r"), ("MTD to other franchisees", "r"),
+            ("MTD total", "r"), ("YTD pcs", "r"), ("YTD total", "r")]
+    tiles = [("Stock out this month", _m(o.get("tv"))), ("To VFL", _m(o.get("vv"))), ("To our stores", _m(o.get("sv"))),
+             ("To other franchisees", _m(o.get("fv")))]
+    fy0 = FL._windows(pd.Timestamp(asof).date())[2][1]
+    return HC.card("Stock out · GRT", "Where the stock went", (f"MTD · YTD from {fy0:%d %b}", f"{pd.Timestamp(asof):%d.%m.%Y}"),
+                   tiles, HC.grid(cols, rows, dense=True),
+                   "GRT invoices by where the goods were shipped (e-invoice ship-to; none = to VFL) · ₹ = invoice value incl. GST",
+                   WIDTH)
+
+
+def open_items(inp, code, asof):
+    """Every open (not packed) Browntape order and transfer request of a store, with its age and status words."""
+    asof = pd.Timestamp(asof).date()
+    o = inp["orders"]
+    o = o[(o["code"] == code) & (o["date"] <= asof) & (~o["packed"])].copy()
+    if o.empty:
+        return o.assign(band=[], chase=[], status=[], sort=[])
+    band, chase, status, srt = [], [], [], []
+    for _, r in o.iterrows():
+        if r["kind"] == "bt":
+            age = (asof - r["date"]).days
+            b = "bt0" if age <= 2 else ("bt7" if age <= 7 else ("bt30" if age <= 30 else "btold"))
+            band.append(b); chase.append(b in ("bt7", "bt30"))
+            status.append(f"assigned {age} day{'s' if age != 1 else ''} ago" if age else "assigned today")
+            srt.append(-age)
+        else:
+            due = r["due"] if isinstance(r["due"], dt.date) and pd.notna(r["due"]) else r["date"] + dt.timedelta(days=7)
+            left = (due - asof).days
+            if left >= 0:
+                b = "st2" if left <= 2 else "stlater"
+                status.append("due today" if left == 0 else f"due in {left} day{'s' if left != 1 else ''}")
+            else:
+                late = -left
+                b = "st7" if late <= 7 else ("st30" if late <= 30 else "stold")
+                status.append(f"{late} day{'s' if late != 1 else ''} late")
+            band.append(b); chase.append(b in ("st2", "st7", "st30")); srt.append(left)
+    return o.assign(band=band, chase=chase, status=status, sort=srt)
+
+
+def follow_figs(inp, code, asof):
+    it = open_items(inp, code, asof)
+    f = {b: 0 for b in ("bt0", "bt7", "bt30", "btold", "st2", "stlater", "st7", "st30", "stold")}
+    if it.empty:
+        return {**f, "n": 0, "v": 0.0, "oldest": None}
+    for b, n in it["band"].value_counts().items():
+        f[b] = int(n)
+    c = it[it["chase"]]
+    return {**f, "n": len(c), "v": float(c["open_value"].sum()), "oldest": (min(c["date"]) if len(c) else None)}
+
+
+def _numbers(refs):
+    refs = sorted(refs)
+    if len(refs) <= 2:
+        return ", ".join(refs)
+    if all(x.startswith("STF") for x in refs):               # transfer numbers run in sequence: first – last
+        return f"{refs[0]} – {refs[-1].split('/')[1]}"
+    return f"{refs[0]}, {refs[1]} +{len(refs) - 2} more"
+
+
+def chase_lines(inp, asof, stores, region):
+    """One line per store and BATCH (same kind, day raised, due date) to chase now — a store is asked about a batch."""
+    out = []
+    for code, name, reg in stores:
+        if reg != region:
+            continue
+        it = open_items(inp, code, asof)
+        it = it[it["chase"]] if not it.empty else it
+        if it.empty:
+            continue
+        it = it.assign(dkey=[d if isinstance(d, dt.date) and pd.notna(d) else None for d in it["due"]])
+        g = (it.groupby(["kind", "date", "dkey"], dropna=False)
+               .agg(n=("ref", "size"), val=("open_value", "sum"), refs=("ref", list), status=("status", "first"),
+                    band=("band", "first"), sort=("sort", "min"))
+               .reset_index().sort_values(["kind", "sort", "date"]))
+        first = True
+        for _, r in g.iterrows():
+            late = r["band"] in ("bt7", "bt30", "st7", "st30")
+            out.append({"kind": "store", "red": {7} if late else set(), "late": late, "n": int(r["n"]), "v": float(r["val"]),
+                        "vals": [name if first else "", "Online order" if r["kind"] == "bt" else "Transfer",
+                                 f"{r['date']:%d %b}", (D if r["kind"] == "bt" or r["dkey"] is None else f"{r['dkey']:%d %b}"),
+                                 _int(r["n"]), _m(r["val"]), _numbers(r["refs"]), r["status"]]})
+            first = False
+    return out
+
+
+def cards_chase(inp, asof, stores):
+    import house_card as HC
+    out = []
+    cols = [("Store", "L"), ("What", "L"), ("Raised", "c"), ("Due", "c"), ("How many", "r"), ("Value (MRP)", "r"),
+            ("Numbers", "l"), ("Status", "L")]
+    for region in REGIONS:
+        lines = chase_lines(inp, asof, stores, region)
+        if not lines:
+            continue
+        tiles = [("Batches", f"{len(lines)}"), ("Orders / requests", f"{sum(r['n'] for r in lines):,}"),
+                 ("Value (MRP)", _m(sum(r["v"] for r in lines))), ("Late batches", f"{sum(r['late'] for r in lines)}", True)]
+        parts = [lines[i:i + LIST_ROWS] for i in range(0, len(lines), LIST_ROWS)]
+        # a store carried over onto the next card is named again at its top
+        for part in parts[1:]:
+            if part and not part[0]["vals"][0]:
+                prev = next(r["vals"][0] for r in reversed(lines[:lines.index(part[0])]) if r["vals"][0])
+                part[0] = dict(part[0], vals=[f"{prev} (contd.)"] + part[0]["vals"][1:])
+        for k, part in enumerate(parts, 1):
+            out.append(HC.card("Chase list · " + region, f"To chase — {region}" + (f" ({k} of {len(parts)})" if len(parts) > 1 else ""),
+                               _when(asof), tiles if k == 1 else [], HC.grid(cols, part, dense=True),
+                               "One line per store and batch (same day raised, same due date) · online order numbers are "
+                               "Browntape's (IN-…) · value = MRP of the pieces not packed · red = late", WIDTH))
+    return out
+
+
+def build_cards(inp, asof):
+    asof = pd.Timestamp(asof).date()
+    stores = _stores(inp)
+    return ([card_follow(inp, asof, stores), card_orders(inp, asof, stores, "bt"), card_orders(inp, asof, stores, "stf"),
+             card_grt(inp, asof, stores)] + cards_chase(inp, asof, stores))
+
+
+def build_pdf(inp, asof, basis_label: str = "") -> tuple[str, bytes]:
+    import house_card as HC
+    asof = pd.Timestamp(asof).date()
+    return (f"VFL ONLINE ORDERS TRANSFERS STOCK OUT {asof:%d %b %Y}.pdf".upper(), HC.pdf(build_cards(inp, asof), WIDTH))
+
+
+if __name__ == "__main__":
+    import loader as L
+    os.chdir(HERE)
+    df = L.load_data(pf=None)
+    asof = L.as_of(df)
+    name, pdf = build_pdf(FL.inputs(), asof)
+    out = sys.argv[1] if len(sys.argv) > 1 else name
+    open(out, "wb").write(pdf)
+    print("wrote", out)

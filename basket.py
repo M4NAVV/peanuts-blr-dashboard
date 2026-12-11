@@ -118,7 +118,7 @@ def render(rows, title):
 
 
 def region_pdfs(L, df, asof) -> tuple[list, list]:
-    """[(file name, PDF, tag)] for East & NE, South and overall — the sender's VFL 12 EAST / SOUTH / OVERALL."""
+    """[(file name, PDF, tag)] for East & NE, South and overall — the sender's VFL 12a / 12b / 12c (East & NE / South / Overall)."""
     import report_names as RN
     import report_td as R
     asof = pd.Timestamp(asof)
@@ -135,7 +135,7 @@ def region_pdfs(L, df, asof) -> tuple[list, list]:
             per = f"MTD to {asof:%d %b} · YTD from {fy0:%d %b}" + (" (South 19 Apr)" if region in ("South", "ALL") else "")
             with R._LOCK:
                 pdf = R._pdf_from([(per, img)], f"As of {asof:%d %b %Y}")
-            out.append((RN.name("basket", asof, ".pdf", code=RN.VARIANT_CODES[("basket", region)]), pdf, region))
+            out.append((RN.name("basket", asof, ".pdf", code=RN.VARIANT_CODES[("basket", region)], label=RN.VARIANT_LABELS[("basket", region)]), pdf, region))
         except Exception as e:                   # one region must not sink the others
             failed.append(f"{region}: {type(e).__name__}: {e}")
     return out, failed

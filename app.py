@@ -3006,7 +3006,8 @@ _TAB_LABELS = [
     # ★ 13 Nov 2026: hidden, the intake form is discontinued; returns with intake_brands.IN_USE.
     *(["📝 Intake vs Tableau"] if __import__("intake_brands").in_use() else []),
     "📋 MTD / YTD Report", "📉 Degrowth", "🔎 Degrowth Drivers",
-    "💸 DB REPORTS", "🌸 Menswear & Womenswear Area Vs Sales %", "⭐ Google Reviews", "🗓️ Day calendar",
+    "💸 DB REPORTS", "🌸 VFL 10 · Menswear & Womenswear Area Vs Sales %",
+    "🎁 VFL 13 · Loyalty", "📦 VFL 14 · Online orders, transfers & stock out", "⭐ Google Reviews", "🗓️ Day calendar",
     "🧑‍🤝‍🧑 Gender G/D", "🏷️ Brand G/D", "🏬 Store × Brand G/D",
     "⚖️ Gender Mix",
     "📊 Executive", "🎯 Day Targets", "🏙️ City-wise G/D", "📅 Monthly Contribution",
@@ -4004,7 +4005,7 @@ if nav == "📄 REPORTS PDF":
         # the first render, and the widget then owns it.
         _VRP_KEYS = ("vrp_pack", "vrp_db", "vrp_store_pack",
                      "vrp_alter", "vrp_books", "vrp_night", "vrp_graph", "vrp_cat",
-                     "vrp_catb", "vrp_price")
+                     "vrp_catb", "vrp_price", "vrp_mohey", "vrp_sm", "vrp_basket", "vrp_loyalty", "vrp_flows")
         st.session_state.setdefault("vrp_pack", True)
         if _pack_all and not st.session_state.get("_vrp_all_was"):
             for _k in _VRP_KEYS:
@@ -4012,43 +4013,10 @@ if nav == "📄 REPORTS PDF":
         st.session_state["_vrp_all_was"] = _pack_all
 
         picked["pack"] = st.checkbox(
-            "VFL report  ·  G/D and Gender sheets, with the executive snapshot",
+            "VFL 1  ·  VFL report  ·  G/D and Gender sheets, with the executive snapshot",
             key="vrp_pack")
-        picked["db"] = st.checkbox(
-            "Women's discount  ·  year to date, the month, and every Mohey "
-            "store day by day", key="vrp_db")
-        # ★ HIDDEN, NOT DELETED (Manav, 27 Sep) — the manager team pointer
-        # keeps its code and its tests and is simply not offered here.
-        # `pointer_sheet` is one line from coming back.
-        picked["sp_pointer"] = False
-        # ★ COMBINED (Manav, 10 Oct): the morning A4 and the team detail
-        # are one PDF per store now — page one the briefing, page two the
-        # team. The two separate boxes are HIDDEN, NOT DELETED; their build
-        # code below still runs if either flag comes back.
-        picked["morning"] = False
-        picked["sp_detail"] = False
-        picked["store_pack"] = st.checkbox(
-            "Store briefing + team detail  ·  2 pages per store, as a zip",
-            key="vrp_store_pack",
-            help="One PDF per open store. Page one: the morning A4 — the month "
-                 "and the year side by side, the target strip and the six "
-                 "measures. Page two: the team detail — everybody on the week, "
-                 "the month and the year, still selling first, then those who "
-                 "have stopped. A store where nobody sold gets page one alone, "
-                 "and is named. Full estate, never the sidebar filters. Takes "
-                 "a few minutes to build.")
-        picked["alterations"] = st.checkbox(
-            "Parking & alteration charges  ·  one page",
-            key="vrp_alter",
-            help="What the stores' own alteration and parking books hold — "
-                 "store by store on the day, the month and the year, then "
-                 "split South against East & NE. Typed by hand in Drive, so "
-                 "the page also names any store that has not written in its "
-                 "book for over a week: a zero there is a book nobody opened, "
-                 "not a day nobody took money.")
-
         picked["graph"] = st.checkbox(
-            "Graph analysis VFL  ·  this year against last, day by day, ~24 pages",
+            "VFL 2  ·  Graph analysis VFL  ·  this year against last, day by day, ~24 pages",
             key="vrp_graph",
             help="The VFL portfolio, both regions and every store on one chart "
                  "each: last year, this year and the month's target per day, "
@@ -4059,7 +4027,7 @@ if nav == "📄 REPORTS PDF":
         # ★ ROLLING REPLACED MTD/YTD here too (Manav, 16 Oct: approved, "do the same for the category by
         # brand too"): same keys; the MTD/YTD builds (modes "category" and "brand") are one word away.
         picked["category"] = st.checkbox(
-            "Category analysis VFL (rolling)  ·  portfolio, regions and every store, ~23 pages",
+            "VFL 3  ·  Category analysis VFL (rolling)  ·  portfolio, regions and every store, ~23 pages",
             key="vrp_cat",
             help="Every category — kurta set, sherwani, jodhpuri, saree, lehenga, "
                  "Twamev's own lines — over the last 7, 30, 90 and 120 days, each "
@@ -4069,7 +4037,7 @@ if nav == "📄 REPORTS PDF":
                  "page per store. A store with no last year is left out of the group "
                  "pages and named. Full estate, never the sidebar filters.")
         picked["category_brand"] = st.checkbox(
-            "Category analysis by brand VFL (rolling)  ·  the same, grouped Manyavar / Mohey / Twamev",
+            "VFL 4  ·  Category analysis by brand VFL (rolling)  ·  the same, grouped Manyavar / Mohey / Twamev",
             key="vrp_catb",
             help="The same pages and columns, but each brand's categories on their "
                  "own: Mohey saree and Twamev saree as two lines, with a total per "
@@ -4077,7 +4045,7 @@ if nav == "📄 REPORTS PDF":
         # ★ ROLLING REPLACED MTD/YTD (Manav, 11 Oct, the admin's approval): same key, so the
         # master tick still covers it. The MTD/YTD build (mode "price") is kept, one word away.
         picked["price"] = st.checkbox(
-            "Price bracket analysis VFL (rolling)  ·  portfolio, regions and every store, ~23 pages",
+            "VFL 5  ·  Price bracket analysis VFL (rolling)  ·  portfolio, regions and every store, ~23 pages",
             key="vrp_price",
             help="Sales by selling price in ₹5,000 brackets (under ₹1,000, ₹1,000–5,000, "
                  "then every ₹5,000 to ₹50,000, and above) over the last 7, 30, 90 and 120 "
@@ -4100,8 +4068,21 @@ if nav == "📄 REPORTS PDF":
                 format_func=lambda i: f"{_cat_fw[i].festival} {_cat_fw[i].tenure}-day"
                                       f"  ·  day {_cat_fw[i].elapsed}",
                 key="vrp_cat_wsel")
+        picked["db"] = st.checkbox(
+            "VFL 6  ·  Women's discount  ·  year to date, the month, and every Mohey "
+            "store day by day", key="vrp_db")
+        picked["alterations"] = st.checkbox(
+            "VFL 8  ·  Parking & alteration charges  ·  one page",
+            key="vrp_alter",
+            help="What the stores' own alteration and parking books hold — "
+                 "store by store on the day, the month and the year, then "
+                 "split South against East & NE. Typed by hand in Drive, so "
+                 "the page also names any store that has not written in its "
+                 "book for over a week: a zero there is a book nobody opened, "
+                 "not a day nobody took money.")
+
         picked["books"] = st.checkbox(
-            "Collection books  ·  a page per store, ~13 pages",
+            "VFL 9  ·  Collection books  ·  a page per store, ~13 pages",
             key="vrp_books",
             help="The long one, for accounts: every tailoring and parking book "
                  "in the Drive gets its own page, laid out like the store's own "
@@ -4109,23 +4090,68 @@ if nav == "📄 REPORTS PDF":
                  "year, the total, and the bills of the last day that book "
                  "recorded. Page one lists every book so the pack totals "
                  "reconcile against the pages behind it.")
+        # ★ 11 Dec 2026 (Manav: "make them part of the morning VFL report pack. add them to the dash in the same way,
+        # and number it properly … uniform all our morning whatsapps"): every box carries its WhatsApp number and the
+        # list runs in that order; VFL 10–14 are built here by the very functions the morning run calls.
+        picked["mohey_mix"] = st.checkbox(
+            "VFL 10  ·  Menswear & Womenswear Area Vs Sales %  ·  TTM, region blocks", key="vrp_mohey",
+            help="The 365 days to the latest data day: each store's area, sales, growth and productivity, menswear "
+                 "and womenswear apart. A red line = womenswear's share of the sales below its share of the floor.")
+        picked["portfolio_sheet"] = st.checkbox(
+            "VFL 11a / 11b / 11c  ·  Store sheet (East & NE / South / Overall)", key="vrp_sm",
+            help="The manager store sheet with each region, and then the whole estate, treated as one store — three "
+                 "PDFs, the same files the directors get on WhatsApp.")
+        picked["basket"] = st.checkbox(
+            "VFL 12a / 12b / 12c  ·  Basket and single bills (East & NE / South / Overall)", key="vrp_basket",
+            help="Pieces per bill and the share of single-piece bills, the month and the year, store by store — three "
+                 "PDFs. Red = basket below 2.00 or single bills above 50%.")
+        picked["loyalty"] = st.checkbox(
+            "VFL 13  ·  Loyalty  ·  points redeemed against sales, what to look into", key="vrp_loyalty",
+            help="From 17 Oct (the first redemption): redemption against sales for OVERALL, South and East & NE, the "
+                 "items to look into, redemption by category, staff numbers on bills, salespeople, repeat numbers. "
+                 "Names staff — directors only. Needs the staff list (a secret); without it the staff check is skipped "
+                 "and the page says so.")
+        picked["flows"] = st.checkbox(
+            "VFL 14  ·  Online orders, transfers & stock out  ·  follow-up and chase list", key="vrp_flows",
+            help="What is open by age, Browntape online orders, store transfers (STF), where the GRT stock went, and "
+                 "the chase list store by store — from the stores' own POS files on Drive.")
         # ★ 10 Nov 2026 (Manav): the store night report, to the directors every morning as VFL 10a / 10b
         picked["night"] = st.checkbox(
-            "Night report  ·  a page per VFL store, one PDF per region",
+            "ASM EAST / ASM SOUTH  ·  Night report  ·  a page per VFL store, one PDF per region",
             key="vrp_night",
             help="Each store's night report in the stores' own workbook layout — the day, the month and the year "
                  "from the takeover, brand split, averages and conversion. East & NE and South as two PDFs, "
                  "the same files the directors get on WhatsApp as ASM EAST and ASM SOUTH.")
+        # ★ HIDDEN, NOT DELETED (Manav, 27 Sep) — the manager team pointer
+        # keeps its code and its tests and is simply not offered here.
+        # `pointer_sheet` is one line from coming back.
+        picked["sp_pointer"] = False
+        # ★ COMBINED (Manav, 10 Oct): the morning A4 and the team detail
+        # are one PDF per store now — page one the briefing, page two the
+        # team. The two separate boxes are HIDDEN, NOT DELETED; their build
+        # code below still runs if either flag comes back.
+        picked["morning"] = False
+        picked["sp_detail"] = False
+        picked["store_pack"] = st.checkbox(
+            "EAST n / SOUTH n  ·  Store briefing + team detail  ·  2 pages per store, as a zip",
+            key="vrp_store_pack",
+            help="One PDF per open store. Page one: the morning A4 — the month "
+                 "and the year side by side, the target strip and the six "
+                 "measures. Page two: the team detail — everybody on the week, "
+                 "the month and the year, still selling first, then those who "
+                 "have stopped. A store where nobody sold gets page one alone, "
+                 "and is named. Full estate, never the sidebar filters. Takes "
+                 "a few minutes to build.")
 
     with c2:
-        st.markdown("**Festive run-ups**")
+        st.markdown("**VFL 7 · Festive run-ups**")
         # ★ Re-dated to the picked day, so a back-dated pack stops there.
         _fw = [FEST.at(_w, p_asof) for _w in _festive_windows()]
         if FEST.last_problem():
             st.caption(f"⚠️ Festive dates: {FEST.last_problem()}")
         for _i, _w in enumerate(_fw):
             picked[f"festive_{_i}"] = st.checkbox(
-                f"{_w.festival} {_w.tenure}-day  ·  {_w.basis()}",
+                f"VFL 7  ·  {_w.festival} {_w.tenure}-day  ·  {_w.basis()}",      # lettered 7a, 7b … when built
                 key=f"vrp_f{_i}")
 
     chosen = [k for k, v in picked.items() if v]
@@ -4274,6 +4300,29 @@ if nav == "📄 REPORTS PDF":
                            if _cat_fw else None)
                     built.append(RN.named(_ck, CATPDF.build(get_data(), asof=p_asof, w=_cw,
                                               basis_label=p_basis, mode=_cm), p_asof))
+                # ★ 11 Dec 2026: VFL 10–14, built by the morning run's own functions, named as on WhatsApp
+                if "mohey_mix" in chosen:
+                    _prog.step("VFL 10 · Menswear & Womenswear Area Vs Sales %")
+                    import mohey_mix as MM
+                    built.append(RN.named("mohey_mix", MM.build_pdf(get_data(), p_asof), p_asof))
+                for _rk, _mod, _lab in (("portfolio_sheet", "portfolio_sheet", "VFL 11 · Store sheets"),
+                                        ("basket", "basket", "VFL 12 · Basket and single bills")):
+                    if _rk not in chosen:
+                        continue
+                    _prog.step(_lab)
+                    _out, _fail = __import__(_mod).region_pdfs(L, get_data(), p_asof)
+                    built += [(_n, _b) for _n, _b, _t in _out]
+                    for _f in _fail:
+                        st.warning(f"{_lab}: {_f}")
+                if "loyalty" in chosen:
+                    _prog.step("VFL 13 · Loyalty")
+                    import loyalty_report as LOY
+                    built.append(RN.named("loyalty", LOY.build_pdf(get_data(), p_asof, basis_label=p_basis), p_asof))
+                if "flows" in chosen:
+                    _prog.step("VFL 14 · Online orders, transfers & stock out")
+                    import store_flows as SFL
+                    import store_flows_report as SFR
+                    built.append(RN.named("flows", SFR.build_pdf(SFL.inputs(), p_asof, p_basis), p_asof))
                 _prog.done("Packaging…")
                 name, payload, mime = RTD.bundle(
                     built, zip_name=RN.bucket_zip("vfl_pdf", p_asof))
@@ -4543,9 +4592,9 @@ if nav == "💸 DB REPORTS":
 # ★ 8 Dec 2026 (Manav: "create a new report in VFL with region wise block | daily whatsapp needed"); the same
 # functions draw the WhatsApp copy (sender VFL 10), so the screen and the morning pack cannot differ.
 # =========================================================================== #
-if nav == "🌸 Menswear & Womenswear Area Vs Sales %":
+if nav == "🌸 VFL 10 · Menswear & Womenswear Area Vs Sales %":
     import mohey_mix as MM
-    st.subheader("🌸 Menswear & Womenswear Area Vs Sales %  ·  TTM  ·  area, sales, growth and productivity, store, menswear and womenswear")
+    st.subheader("🌸 VFL 10 · Menswear & Womenswear Area Vs Sales %  ·  TTM  ·  area, sales, growth and productivity, store, menswear and womenswear")
     st.caption(
         "**TTM = the 365 days to the latest data day** (Manav, 9 Dec 2026: TTM, nothing else). **NSV = sale incl. "
         "GST** and **Mohey = the Mohey brand line** — the BLR stores SA sheet's definitions. Productivity = NSV ÷ "
@@ -4568,6 +4617,47 @@ if nav == "🌸 Menswear & Womenswear Area Vs Sales %":
         import report_names as RN
         _name, _pdf = RN.named("mohey_mix", MM.build_pdf(_m_src, _m_asof), _m_asof)   # VFL 10 · Menswear & Womenswear Area Vs Sales % · dd-mm-yyyy
         st.download_button("⬇️ Download", _pdf, file_name=_name, mime="application/pdf", key="mohey_mix_dl")
+
+# =========================================================================== #
+# VFL 13 LOYALTY and VFL 14 ONLINE ORDERS, TRANSFERS & STOCK OUT — the morning cards, on demand
+# ★ 11 Dec 2026 (Manav: "add them to the dash in the same way"): the same build functions as the WhatsApp copy, so the
+# screen and the morning pack cannot differ. Drawn by Chrome (house_card), so they are built on a click, not on open.
+# =========================================================================== #
+if nav in ("🎁 VFL 13 · Loyalty", "📦 VFL 14 · Online orders, transfers & stock out"):
+    import house_card as HC
+    import report_names as RN
+    _loy = nav.startswith("🎁")
+    st.subheader(nav)
+    st.caption("**Loyalty from 17 Oct (the first redemption):** points redeemed against sales for OVERALL, South and "
+               "East & NE, what to look into, by category, staff numbers on bills, salespeople, repeat numbers. Names "
+               "staff — keep it to directors." if _loy else
+               "**From the stores' own POS files on Drive:** what is open by age, Browntape online orders, store "
+               "transfers, where the GRT stock went, and the chase list store by store.")
+    _c_asof = pd.Timestamp(gd_asof_note(end_d))
+    _key = "loy" if _loy else "flw"
+    if st.button("📄 Build the report", key=f"{_key}_build"):
+        with st.spinner("Drawing the cards…"):
+            try:
+                if _loy:
+                    import loyalty_report as LOY
+                    _cards = LOY.build_cards(L, get_data(), LOY.inputs(), LOY.staff_list(), _c_asof)
+                    _w = LOY.WIDTH
+                else:
+                    import store_flows as SFL
+                    import store_flows_report as SFR
+                    _cards = SFR.build_cards(SFL.inputs(), _c_asof.date())
+                    _w = SFR.WIDTH
+                _ims = HC.images(_cards, _w)
+                _rid = "loyalty" if _loy else "flows"
+                st.session_state[f"{_key}_out"] = (RN.name(_rid, _c_asof, ".pdf"), HC.images_pdf(_ims), _ims)
+            except Exception as e:
+                st.session_state[f"{_key}_out"] = None
+                st.error(f"Could not build: {type(e).__name__}: {e}")
+    if st.session_state.get(f"{_key}_out"):
+        _n, _p, _ims = st.session_state[f"{_key}_out"]
+        st.download_button(f"⬇️ Download {_n}", _p, file_name=_n, mime="application/pdf", key=f"{_key}_dl")
+        for _im in _ims:
+            st.image(_im, width="stretch")
 
 # =========================================================================== #
 # GENDER MIX — contribution %  (Region × Gender + store detail)

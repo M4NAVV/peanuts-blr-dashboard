@@ -31,7 +31,7 @@ def test_the_pack_has_one_header():
 def test_festive_keeps_its_own_heading():
     """★ It stays separate on purpose — a different question, and usually
     wanted one run-up at a time rather than all four."""
-    assert 'st.markdown("**Festive run-ups**")' in VFL
+    assert 'st.markdown("**VFL 7 · Festive run-ups**")' in VFL
 
 
 def test_a_master_tick_sets_every_report_in_the_pack():
@@ -164,3 +164,14 @@ def test_the_caption_does_not_promise_a_folder_that_will_not_be_there():
     naming one sends somebody looking for it."""
     i = SRC.index("image(s)** — `shared/`")
     assert "if want_drivers" in SRC[i:i + 260]
+
+
+def test_vfl_pack_boxes_carry_their_whatsapp_numbers_in_order():
+    """11 Dec 2026 (Manav: "number it properly … uniform all our morning whatsapps"): every VFL pack box opens with its
+    WhatsApp code, and the list runs VFL 1 → 14, then the night report and the store sheets."""
+    import re
+    codes = re.findall(r'"(VFL \d+)[a-c/ \d]*  ·  ', VFL)
+    nums = [int(c[4:]) for c in codes if c != "VFL 7"]          # VFL 7 = the festive run-ups, their own column
+    assert nums == sorted(nums) and set(nums) >= {1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14}
+    for k in ("vrp_mohey", "vrp_sm", "vrp_basket", "vrp_loyalty", "vrp_flows"):
+        assert f'"{k}"' in VFL.split("_VRP_KEYS = (")[1].split(")")[0], f"the master tick must cover {k}"
