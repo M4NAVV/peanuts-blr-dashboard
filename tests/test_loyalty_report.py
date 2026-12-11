@@ -58,3 +58,16 @@ def test_points_from_another_number_is_flagged():
     ll, d, c = _frames()
     ch = LR.checks(c, {}, "South")
     assert [o["bill"] for o in ch["odd"]] == ["B2"] and ch["odd"][0]["from"] == "••••3299"
+
+
+def test_staff_list_says_where_it_came_from(tmp_path, monkeypatch):
+    """11 Dec 2026: the list lives in the staff Google Sheet; when that can't be read the card names the fallback."""
+    import loyalty_report as LR
+    monkeypatch.setattr(LR, "_sheet_csv", lambda: (None, "no Drive key"))
+    monkeypatch.setenv("STAFF_CSV_CONTENT", "Employee-Id,First Name Last Name,Country Code,Mobile,Department\n"
+                                            "7,TEST PERSON,91,9000000001,112.MOHEY MANYAVAR JAYANAGAR\n")
+    got = LR.staff_list()
+    assert list(got.values())[0]["store"] == 112 and "Sheet unreadable: no Drive key" in LR.STAFF_SOURCE
+    monkeypatch.setattr(LR, "_sheet_csv", lambda: ("Employee-Id,First Name Last Name,Country Code,Mobile,Department\n"
+                                                    "8,X Y,91,9000000002,108.MANYAVAR X\n", "the staff Sheet as edited 11 Dec 2026"))
+    assert len(LR.staff_list()) == 1 and LR.STAFF_SOURCE == "the staff Sheet as edited 11 Dec 2026"

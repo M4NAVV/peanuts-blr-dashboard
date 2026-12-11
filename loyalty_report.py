@@ -89,19 +89,49 @@ def customer_bills(texts: dict) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["code", "date", "bill", "cust", "red", "cname", "net", "lp"]).drop_duplicates(["code", "bill", "date"])
 
 
+# ★ 11 Dec 2026 (Manav: "a system to keep updating staff phone numbers, maybe we can do that on sheets"): the list lives
+# in a PRIVATE Google Sheet in his Drive, "VFL Staff List (private)", shared read-only with the store-intake@ robot —
+# the same key the alteration books use, which the morning job and the dashboard Space both hold. Edit the Sheet and
+# the next report uses it. The id alone opens nothing (the Sheet is not shared with anyone else).
+STAFF_SHEET = os.environ.get("STAFF_SHEET_ID", "1gDNjdZBRRWeRj3IhL9qcsGykSfPEvdY7yOwUl2BbGGk")
+STAFF_SOURCE = ""          # what the last staff_list() read, for the card: "Google Sheet, edited 11 Dec 2026"
+
+
+def _sheet_csv():
+    """(csv text, 'Google Sheet, edited dd Mon yyyy') via the robot, or (None, why)."""
+    try:
+        import tailoring as T
+        key = T.creds_path()
+        if not Path(key).exists():
+            return None, "no Drive key"
+        d = T.drive(key)
+        meta = d.files().get(fileId=STAFF_SHEET, fields="modifiedTime").execute()
+        raw = d.files().export(fileId=STAFF_SHEET, mimeType="text/csv").execute().decode("utf-8")
+        when = pd.Timestamp(meta["modifiedTime"]).tz_convert("Asia/Kolkata")
+        return raw, f"the staff Sheet as edited {when:%d %b %Y}"
+    except Exception as e:                       # fall back, and say so on the card
+        return None, f"{type(e).__name__}"
+
+
 def staff_list(path=None) -> dict:
     """{10-digit mobile: {emp, name, store}} from the staff list (Employee-Id, First Name Last Name, Mobile, Department
     like "112.MOHEY MANYAVAR JAYANAGAR")."""
     # ★ the morning job has no private folder: the list comes from the STAFF_CSV_CONTENT secret (never a repo file).
     # None = no list anywhere → the staff check is skipped and the card says so (never a silent "0 staff numbers").
+    global STAFF_SOURCE
     inline = os.environ.get("STAFF_CSV_CONTENT")
-    if path is None and inline:
-        src = io.StringIO(inline.lstrip("\ufeff"))
+    sheet, why = (None, "") if path else _sheet_csv()
+    if sheet:
+        src, STAFF_SOURCE = io.StringIO(sheet.lstrip("\ufeff")), why
+    elif path is None and inline:
+        src, STAFF_SOURCE = io.StringIO(inline.lstrip("\ufeff")), f"the saved copy of 11 Nov 2026 (Sheet unreadable: {why})"
     else:
         path = path or os.environ.get("STAFF_CSV") or PRIVATE_STAFF
         if not Path(path).exists():
+            STAFF_SOURCE = ""
             return None
         src = open(path, encoding="utf-8-sig")
+        STAFF_SOURCE = f"the file {Path(path).name}" + (f" (Sheet unreadable: {why})" if why else "")
     out = {}
     for r in csv.DictReader(src):
         m = mob(r.get("Mobile"))
@@ -359,7 +389,7 @@ def _banded(chs, key, line, ncols, empty="None"):
     return rows
 
 
-def card_staff(chs, asof, staff_date="11 Nov 2026", no_list=False):
+def card_staff(chs, asof, staff_date=None, no_list=False):
     import house_card as HC
     cols = [("Staff member", "l"), ("Emp", "l"), ("Bills at", "l"), ("Bills", "r"), ("Days", "r"), ("Sales", "r"),
             ("Redeemed", "r"), ("Salespeople", "r"), ("Name on bill", "l")]
@@ -370,12 +400,13 @@ def card_staff(chs, asof, staff_date="11 Nov 2026", no_list=False):
     fl = [r for r in allr if r["flag"]]
     tiles = [("Staff numbers found", f"{len(allr)}"), ("On customers' bills", f"{len(fl)}", bool(fl)),
              ("Sales on those bills", _money(sum(r["net"] for r in fl)) if fl else D, bool(fl))]
+    staff_date = staff_date or STAFF_SOURCE or "the staff list"
     if no_list:
         tiles = [("Staff list", "not available", True)]
-        staff_date = "— NOT AVAILABLE TO THIS RUN, staff numbers were not checked"
+        staff_date = "no staff list — NOT AVAILABLE TO THIS RUN, staff numbers were not checked"
     return HC.card("VFL loyalty", "Staff numbers on bills", _when(asof), tiles,
                    HC.grid(cols, _banded(chs, "staff", line, len(cols)), dense=True),
-                   f"Staff mobile numbers (staff list of {staff_date}) on bills as the buyer or as the number the points "
+                   f"Staff mobile numbers (from {staff_date}) on bills as the buyer or as the number the points "
                    "came from · red = on 5+ bills, mostly with no customer name, by 3+ salespeople: the number is "
                    "standing in for customers, and any points on those bills go to the staff member", WIDTH)
 
