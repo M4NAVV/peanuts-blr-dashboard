@@ -31,8 +31,19 @@ def test_mohey_totals_only_over_stores_with_a_mohey_area():
     rows = pd.DataFrame([_row("M&M", 2000, 1000, 200.0, 50.0, 1, 1, 1, 1),
                          _row("Manyavar only", 1000, 0, 100.0, 3.0, 1, 1, 0, 0)])   # a stray Mohey sale, no area
     t = MM._derive(MM._total(rows, "TOTAL"))
-    assert t["mohey_area"] == 1000 and t["m_nsv"] == 50.0                 # the stray ₹3 is not Mohey productivity
-    assert round(t["m_prod"], 3) == 0.05
+    assert t["mohey_area"] == 1000 and t["m_nsv"] == 53.0                 # 10 Dec 2026: womenswear NSV, every store
+    assert round(t["m_prod"], 3) == 0.05                                  # …but the stray ₹3 is not per women's sq ft
+    assert t["n_nsv"] + t["m_nsv"] == t["nsv"]
+
+
+def test_menswear_is_the_store_less_womenswear_kids_included():
+    """10 Dec 2026 (Manav): "Do it menswear and womenswear and incorporate kids wear into menswear data"."""
+    r = MM._derive(_row("A", 1000, 300, 100.0, 25.0, 110, 100, 30, 20))
+    assert (r["n_area"], r["n_nsv"]) == (700, 75.0)
+    assert round(r["n_area_pct"], 1) == 70.0 and round(r["n_sale_pct"], 1) == 75.0
+    assert round(r["n_goly"], 1) == round((80 / 80 - 1) * 100, 1)        # (110-30) vs (100-20)
+    assert round(r["n_prod"], 4) == round(75 / 700, 4)
+    assert len(MM.COLS) == 17 and len(MM._fmt_row(dict(r, kind="store"))) == 17
 
 
 def test_areas_file_has_jayanagar_mohey_at_2036():
