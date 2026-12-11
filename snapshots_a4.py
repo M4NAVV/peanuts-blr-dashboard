@@ -1235,6 +1235,7 @@ def store_sheets(L, df, asof, ff=None, pf=None, targets=None, progress=None,
         _rv_in = reviews_inputs(L, df)            # read once for every store
     except Exception:
         _rv_in = None
+    _fl_in = flows_inputs()                       # ★ 11 Dec 2026: online orders + GRT, once for every store
     out, failed, unfiled = [], [], []
     for i, s in enumerate(stores, 1):
         code = int(master.loc[s, "code"]) if s in master.index else None
@@ -1296,6 +1297,7 @@ def store_packs(L, df, asof, ff=None, pf=None, targets=None, progress=None,
         _rv_in = reviews_inputs(L, df)            # read once for every store
     except Exception:
         _rv_in = None
+    _fl_in = flows_inputs()                       # ★ 11 Dec 2026: online orders + GRT, once for every store
     out, failed, unfiled = [], [], []
     for i, s in enumerate(stores, 1):
         code = int(master.loc[s, "code"]) if s in master.index else None
@@ -1326,7 +1328,7 @@ def store_packs(L, df, asof, ff=None, pf=None, targets=None, progress=None,
             failed.append(f"{s}: team detail — {e}")
         pages = PACK_ORDER(brief, bg, cats, team)
         if pages:
-            pages = with_reviews(pages, L, df, asof, s, inputs=_rv_in)   # ★ 3 Dec 2026: Google reviews at the end
+            pages = with_reviews(pages, L, df, asof, s, inputs=_rv_in, flows=_fl_in)   # ★ 3 Dec: reviews; 11 Dec: orders + GRT
             region = ""
             if s in master.index:
                 r = master.loc[s].get("region")
@@ -2065,9 +2067,40 @@ def _bottom_of_content(page, foot_from):
     return int(idx[-1]) if len(idx) else 0
 
 
-def with_reviews(pages, L, df, asof, store, inputs=None):
-    """The pack's pages with the Google reviews line at the end: under the last page's content when it fits,
-    else on a short page of its own. A failure says so on the page; a store Google does not cover gets nothing."""
+def flows_inputs():
+    """Online orders + GRT files for every store, once per run (store_flows.inputs); the exception itself when the
+    shared drives cannot be read, so each store's page can say so."""
+    import store_flows as FL
+    try:
+        return FL.inputs()
+    except Exception as e:
+        return e
+
+
+def _flow_blocks(L, asof, store, W, flows):
+    """★ 11 Dec 2026 (Manav: "i want both of these things to be part of the SM report … as 2 more tables below the
+    google reviews"): online orders (Browntape) and stock out (GRT, by where it went) for a STORE; nothing for a
+    name that is not a store (the portfolio packs call with_reviews too)."""
+    import store_flows as FL
+    try:
+        m = L.load_store_master().set_index("tableau_name")
+        code = int(m.loc[store, "code"]) if store in m.index else None
+    except Exception:
+        code = None
+    if code is None:
+        return []
+    if isinstance(flows, Exception):
+        return [_caption(W, "Online orders and stock out", f"could not be read ({type(flows).__name__})")]
+    try:
+        return FL.blocks(flows, code, asof, W)
+    except Exception as e:                    # never a silent blank
+        return [_caption(W, "Online orders and stock out", f"could not be drawn ({type(e).__name__})")]
+
+
+def with_reviews(pages, L, df, asof, store, inputs=None, flows=None):
+    """The pack's pages with the Google reviews line at the end — and, ★ 11 Dec 2026, the online orders and stock-out
+    tables under it when `flows` (flows_inputs()) is given: under the last page's content when it all fits, else on
+    a page of its own. A failure says so on the page; a store Google does not cover gets no reviews line."""
     from PIL import Image
     if not pages:
         return pages
@@ -2076,8 +2109,11 @@ def with_reviews(pages, L, df, asof, store, inputs=None):
         block = reviews_line(L, df, asof, store, W, inputs=inputs)
     except Exception as e:                    # never a silent blank
         block = _caption(W, "Google reviews", f"could not be read ({type(e).__name__})")
-    if block is None:
+    extra = _flow_blocks(L, asof, store, W, flows) if flows is not None else []
+    parts = ([block] if block is not None else []) + extra
+    if not parts:
         return pages
+    block = _stack(parts, gap=40)
     last = pages[-1].copy()
     foot_from = int(last.height * 0.95)       # the footer band of the team page
     y = _bottom_of_content(last, foot_from) + 60
@@ -2085,7 +2121,8 @@ def with_reviews(pages, L, df, asof, store, inputs=None):
         last.paste(block, (PRINT_MARGIN, y))
         return list(pages[:-1]) + [last]
     page = Image.new("RGB", (PAGE_W, PAGE_H), "white")
-    head = _heading(W, f"{store} — Google reviews", f"as of {pd.Timestamp(asof):%d %b %Y}")
+    head = _heading(W, f"{store} — Google reviews" + (", online orders, transfers & stock out" if extra else ""),
+                    f"as of {pd.Timestamp(asof):%d %b %Y}")
     page.paste(head, (PRINT_MARGIN, PRINT_MARGIN))
     page.paste(block, (PRINT_MARGIN, PRINT_MARGIN + head.height + 26))
     return list(pages) + [page]

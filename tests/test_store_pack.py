@@ -40,6 +40,7 @@ def _run(monkeypatch, team, cats=None):
     monkeypatch.setattr(A4, "brand_gender_page", lambda *a, **k: [_page("green")])
     # ★ 3 Dec 2026: the Google reviews line has its own tests below; here the four parts are counted
     monkeypatch.setattr(A4, "with_reviews", lambda pages, *a, **k: pages)
+    monkeypatch.setattr(A4, "flows_inputs", lambda: {})          # 11 Dec 2026: no Drive read in a test
     return A4.store_packs(_Master, pd.DataFrame(), "2026-10-09", ff={},
                           targets={})
 
