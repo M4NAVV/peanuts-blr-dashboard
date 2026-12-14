@@ -153,15 +153,19 @@ def build(df, asof, gen_date=None, basis_label="", df_all=None):
                   ("mix", "pct", "SHARE"), ("gd_mtd", "gd", "G/D\nMTD"),
                   ("gd_ytd", "gd", "G/D\nYTD")]
         _bpanels = L.vfl_brand_report(df, asof=asof, gen_date=gen_date)
+        # ★ 14 Dec 2026 (Manav): MEN / WOMEN / KIDS below, same columns and format (first column headed GENDER)
+        _gpanels = L.vfl_brand_report(df, asof=asof, gen_date=gen_date, by="gender")
+        _GSPEC = [("brand", "text", "GENDER")] + _BSPEC[1:]
 
-        def _draw_panels(font_px):
+        def _draw_panels(font_px, panels=None, spec=None):
+            panels, spec = panels or _bpanels, spec or _BSPEC
             # ★ NATURAL WIDTH, NOT A WIDTH I GUESSED. Handing the table a box
             # narrower than its own text made it claw the difference back out
             # of the one text column, and `Manyavar` printed over the figure
             # beside it. `fill=False` lets the data size the table.
             out = []
-            for _region, _rows, _total in _bpanels:
-                t = FADM.table_image(_rows, _BSPEC, PP._px(4000),
+            for _region, _rows, _total in panels:
+                t = FADM.table_image(_rows, spec, PP._px(4000),
                                      font_px=font_px, total_row=_total,
                                      fill=False)
                 out.append(_stack([A4._caption(t.width, _region, ""), t],
@@ -190,8 +194,14 @@ def build(df, asof, gen_date=None, basis_label="", df_all=None):
         # describe a figure that is not above it.
         _say = A4._text_block(_grid.width, [(_brand_reading(_bpanels),
                                             A4._ft(30)[0], A4.SUB)])
+        # the gender grid at the SAME type size as the brand grid, so both read as one page
+        _ggrid = _draw_panels(_fpx, _gpanels, _GSPEC)
+        _gshare = {r: rows for r, rows, _t in _gpanels}.get("Total", [])
+        _gsay = A4._text_block(_ggrid.width, [(
+            "Of the year so far, " + ", ".join(f"{r['brand']} {r['mix']:.1f}%" for r in _gshare) + ".",
+            A4._ft(30)[0], A4.SUB)])
         contents.append(("VFL — Brand Contribution",
-                         _stack([_grid, _say], gap=PP._px(44))))
+                         _stack([_grid, _say, _ggrid, _gsay], gap=PP._px(44))))
 
         # ★ MW DATA, VFL ONLY (Manav, 7 Nov 2026: "the MW data sheet we make in
         # the portfolio pack, i want that in the VFL pdf also, but only for

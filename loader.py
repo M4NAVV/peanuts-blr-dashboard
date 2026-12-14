@@ -2047,6 +2047,8 @@ def _l2l_spans_vfl(df: pd.DataFrame, asof):
 # a line of its own and the two sheets would stop tying — which is the failure
 # this note exists to prevent. See [[feedback-same-estate]].
 VFL_BRANDS = ["MANYAVAR", "MOHEY", "TWAMEV"]
+VFL_GENDERS = ["MEN", "WOMEN", "KIDS"]
+VFL_GENDER_LABEL = {"MEN": "Men", "WOMEN": "Women", "KIDS": "Kids"}
 _VFL_BRAND_FOLD = {"MANYAVAR": "MANYAVAR", "MOHEY": "MOHEY",
                    "TWAMEV MEN": "TWAMEV", "TWAMEV-WOMEN": "TWAMEV"}
 
@@ -2055,7 +2057,7 @@ VFL_BRAND_LABEL = {"MANYAVAR": "Manyavar", "MOHEY": "Mohey",
                    "TWAMEV": "Twamev"}
 
 
-def vfl_brand_report(df: pd.DataFrame, asof=None, gen_date=None):
+def vfl_brand_report(df: pd.DataFrame, asof=None, gen_date=None, by: str = "brand"):
     """[(region, rows, total)] — one small panel per region, plus the estate.
 
     Each row is one brand: what it took on the day, the month and the year,
@@ -2074,7 +2076,14 @@ def vfl_brand_report(df: pd.DataFrame, asof=None, gen_date=None):
     """
     asof = as_of(df) if asof is None else pd.Timestamp(asof)
     d = df.copy()
-    d["_b"] = brand_line_vfl(d).map(_VFL_BRAND_FOLD).fillna("MANYAVAR")
+    # ★ 14 Dec 2026 (Manav: "just below this in the same format add Men women and kids also. same columns and format"):
+    # by="gender" = the same panels split MEN / WOMEN / KIDS by the product tag (brand_gender, as the VFL Gender sheet).
+    if by == "gender":
+        d["_b"] = brand_gender(d)
+        keys, labels = VFL_GENDERS, VFL_GENDER_LABEL
+    else:
+        d["_b"] = brand_line_vfl(d).map(_VFL_BRAND_FOLD).fillna("MANYAVAR")
+        keys, labels = VFL_BRANDS, VFL_BRAND_LABEL
     sb = _gd_by(d, [COL_REGION, "_b"], asof=asof)
 
     def gd(ty, ly):
@@ -2095,8 +2104,7 @@ def vfl_brand_report(df: pd.DataFrame, asof=None, gen_date=None):
     regions = [r for r in _REGION_ORDER if r in set(sb[COL_REGION].dropna())]
     for region in regions + ["Total"]:
         whole = sb if region == "Total" else sb[sb[COL_REGION] == region]
-        rows = [line(VFL_BRAND_LABEL[b], whole[whole["_b"] == b], whole)
-                for b in VFL_BRANDS]
+        rows = [line(labels[b], whole[whole["_b"] == b], whole) for b in keys]
         out.append((region, rows, line("Total", whole, whole)))
     return out
 
