@@ -330,11 +330,155 @@ def cards_chase(inp, asof, stores):
     return out
 
 
+# ---------------------------------------------------------------- ★ 14 Dec 2026: overdue returns (Manav: "build 1 tonight")
+# Returns to VFL (NONGR non-moving / DEFGR defective) were not in this report at all; past-due transfers were counted
+# but not split into "still here — send it" and "not here any more — ask VFL to close the request". The split uses the
+# store's own stock list (Stock_Items); a store that does not send it yet shows "–", never a guess.
+def past_due(inp, code, asof):
+    """Not-packed lines of one store, past their due date, each with how many of its pieces are still in the store's
+    stock (stock shared out oldest due date first, so one piece is never counted for two requests). in_pcs is None
+    when the store sends no stock list."""
+    asof = pd.Timestamp(asof).date()
+    ln = inp.get("lines")
+    if ln is None or ln.empty:
+        return pd.DataFrame()
+    ln = ln[(ln["code"] == code) & (ln["date"] <= asof)].sort_values(["due", "date", "order"]).copy()
+    stock = (inp.get("stock") or {}).get(code)
+    left = dict(stock) if stock is not None else None
+    ins = []
+    for b, q in zip(ln["barcode"], ln["pcs"]):
+        if left is None:
+            ins.append(None)
+            continue
+        k = min(q, max(left.get(b, 0), 0))
+        left[b] = left.get(b, 0) - k
+        ins.append(k)
+    return ln.assign(in_pcs=ins, late=[(asof - d).days for d in ln["due"]])
+
+
+def ret_figs(inp, code, asof):
+    ln = past_due(inp, code, asof)
+    r = ln[ln["kind"] == "ret"] if not ln.empty else ln
+    if r.empty:
+        return None
+    v = r["pcs"] * r["rsp"]
+    late = r["late"]
+    return {"req": r["order"].nunique(), "pcs": float(r["pcs"].sum()), "val": float(v.sum()),
+            "soon": float(r.loc[(late <= 0) & (late > -7), "pcs"].sum()),
+            "l30": float(r.loc[(late > 0) & (late <= 30), "pcs"].sum()), "lold": float(r.loc[late > 30, "pcs"].sum()),
+            "lv": float(v[late > 0].sum())}
+
+
+def card_returns(inp, asof, stores):
+    import house_card as HC
+
+    def vals(f, name):
+        return ([name, _z(f.get("req")), _z(f.get("pcs")), _m(f.get("val")), _z(f.get("soon")), _z(f.get("l30")),
+                 _z(f.get("lold")), _m(f.get("lv"))], {5, 6, 7} if f.get("lv") else set())
+    rows, o = _banded(stores, lambda c: ret_figs(inp, c, asof), vals)
+    rows = [dict(r, red={i for i in r.get("red", set()) if r["vals"][i] != D}) for r in rows]
+    cols = [("Store", "l"), ("Requests open", "r"), ("Pieces open", "r"), ("Value (MRP)", "r"), ("Due in 7 days", "r"),
+            ("Past due 1–30 days", "r"), ("Past due over 30 days", "r"), ("Past-due value (MRP)", "r")]
+    tiles = [("Requests open", _z(o.get("req"))), ("Pieces open", _z(o.get("pcs"))), ("Value (MRP)", _m(o.get("val"))),
+             ("Past-due value", _m(o.get("lv")), True)]
+    return HC.card("Returns to VFL", "Returns to VFL — what is open", _when(asof), tiles, HC.grid(cols, rows, dense=True),
+                   "VFL's requests to send stock back (non-moving NONGR and defective DEFGR), pieces not yet packed · due = "
+                   "the request's own due date (~30 days) · value = MRP of the pieces not packed · red = past due", WIDTH)
+
+
+def due_figs(inp, code, asof):
+    ln = past_due(inp, code, asof)
+    ln = ln[ln["late"] > 0] if not ln.empty else ln
+    if ln.empty:
+        return None
+    v = ln["pcs"] * ln["rsp"]
+    has = ln["in_pcs"].notna().all()
+    f = {"tp": float(ln.loc[ln["kind"] == "stf", "pcs"].sum()), "rp": float(ln.loc[ln["kind"] == "ret", "pcs"].sum()),
+         "v": float(v.sum()), "has": 1 if has else 0}
+    if has:
+        i = ln["in_pcs"].astype(float)
+        f.update(ip=float(i.sum()), iv=float((i * ln["rsp"]).sum()), op=float((ln["pcs"] - i).sum()),
+                 ov=float(((ln["pcs"] - i) * ln["rsp"]).sum()))
+    return f
+
+
+def card_due(inp, asof, stores):
+    import house_card as HC
+
+    def vals(f, name):
+        h = f.get("has")
+        return ([name, _z(f.get("tp")), _z(f.get("rp")), _m(f.get("v")),
+                 _z(f.get("ip")) if h else D, _m(f.get("iv")) if h else D,
+                 _z(f.get("op")) if h else D, _m(f.get("ov")) if h else D], {4, 5} if h and f.get("ip") else set())
+    rows, o = _banded(stores, lambda c: due_figs(inp, c, asof), vals)
+    n = sum(1 for c, _, _ in stores if (inp.get("stock") or {}).get(c) is not None)
+    cols = [("Store", "l"), ("Transfers past due (pcs)", "r"), ("Returns past due (pcs)", "r"), ("Past-due value (MRP)", "r"),
+            ("Still in store — send now (pcs)", "r"), ("Send now value", "r"),
+            ("Not in store — ask VFL to close (pcs)", "r"), ("Close value", "r")]
+    tiles = [("Past-due pieces", _z((o.get("tp") or 0) + (o.get("rp") or 0))), ("Past-due value", _m(o.get("v"))),
+             ("Send now value", _m(o.get("iv")), True), ("Ask VFL to close", _m(o.get("ov")))]
+    return HC.card("Past due · send or close", "Past due — is the stock still here?", _when(asof), tiles,
+                   HC.grid(cols, rows, dense=True),
+                   f"Transfers (STF) and returns to VFL past their due date, pieces not packed · still in store = the piece is in "
+                   f"the store's own stock list today, so it can be sent · not in store = sold or moved, the request can never be "
+                   f"met — ask VFL to close it · '–' = the store does not send its stock list yet ({n} of {len(stores)} do); "
+                   f"so the send/close columns total only those stores · red = stock waiting to be sent", WIDTH)
+
+
+def cards_ret_chase(inp, asof, stores):
+    import house_card as HC
+    asof = pd.Timestamp(asof).date()
+    out = []
+    cols = [("Store", "L"), ("Why", "L"), ("Raised", "c"), ("Due", "c"), ("Pieces open", "r"), ("Value (MRP)", "r"),
+            ("Still in store (pcs)", "r"), ("Request", "L"), ("Status", "L")]
+    for region in REGIONS:
+        lines = []
+        for code, name, reg in stores:
+            if reg != region:
+                continue
+            ln = past_due(inp, code, asof)
+            ln = ln[(ln["kind"] == "ret") & (ln["late"] > -7)] if not ln.empty else ln
+            if ln.empty:
+                continue
+            g = (ln.assign(v=ln["pcs"] * ln["rsp"]).groupby(["order", "why", "date", "due"], as_index=False)
+                   .agg(pcs=("pcs", "sum"), v=("v", "sum"), late=("late", "max"),
+                        ins=("in_pcs", lambda x: None if x.isna().any() else float(x.sum())))
+                   .sort_values(["late", "date"], ascending=[False, True]))
+            first = True
+            for _, r in g.iterrows():
+                late = r["late"] > 0
+                lines.append({"kind": "store", "red": {8} if late else set(), "late": late, "n": r["pcs"], "v": r["v"],
+                              "vals": [name if first else "", r["why"], f"{r['date']:%d %b}", f"{r['due']:%d %b}",
+                                       _z(r["pcs"]), _m(r["v"]), D if r["ins"] is None else _z(r["ins"]), r["order"],
+                                       (f"{int(r['late'])} day{'s' if r['late'] != 1 else ''} late" if late else
+                                        ("due today" if r["late"] == 0 else f"due in {int(-r['late'])} day{'s' if r['late'] != -1 else ''}"))]})
+                first = False
+        if not lines:
+            continue
+        tiles = [("Requests", f"{len(lines)}"), ("Pieces open", _z(sum(r["n"] for r in lines))),
+                 ("Value (MRP)", _m(sum(r["v"] for r in lines))), ("Late requests", f"{sum(r['late'] for r in lines)}", True)]
+        # spread evenly over the pages a region needs (31 rows = 16 + 15, never 30 + a lone row)
+        size = -(-len(lines) // -(-len(lines) // LIST_ROWS))
+        parts = [lines[i:i + size] for i in range(0, len(lines), size)]
+        for part in parts[1:]:
+            if part and not part[0]["vals"][0]:
+                prev = next(r["vals"][0] for r in reversed(lines[:lines.index(part[0])]) if r["vals"][0])
+                part[0] = dict(part[0], vals=[f"{prev} (contd.)"] + part[0]["vals"][1:])
+        for k, part in enumerate(parts, 1):
+            out.append(HC.card("Returns to VFL · " + region, f"Returns to chase — {region}" + (f" ({k} of {len(parts)})" if len(parts) > 1 else ""),
+                               _when(asof), tiles if k == 1 else [], HC.grid(cols, part, dense=True),
+                               "Every return-to-VFL request past due or due within 7 days, oldest first · value = MRP of the "
+                               "pieces not packed · still in store = pieces in the store's stock list today ('–' = no list "
+                               "yet) · red = late", WIDTH))
+    return out
+
+
 def build_cards(inp, asof):
     asof = pd.Timestamp(asof).date()
     stores = _stores(inp)
-    return ([card_follow(inp, asof, stores), card_orders(inp, asof, stores, "bt"), card_orders(inp, asof, stores, "stf"),
-             card_grt(inp, asof, stores)] + cards_chase(inp, asof, stores))
+    return ([card_follow(inp, asof, stores), card_due(inp, asof, stores), card_returns(inp, asof, stores),
+             card_orders(inp, asof, stores, "bt"), card_orders(inp, asof, stores, "stf"),
+             card_grt(inp, asof, stores)] + cards_chase(inp, asof, stores) + cards_ret_chase(inp, asof, stores))
 
 
 def build_pdf(inp, asof, basis_label: str = "") -> tuple[str, bytes]:

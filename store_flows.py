@@ -27,7 +27,9 @@ import re
 
 import pandas as pd
 
-KINDS = ("GRT_Advice_FY", "GoodsReturn_FY", "GRT_EInvoice_FY")
+KINDS = ("GRT_Advice_FY", "GoodsReturn_FY", "GRT_EInvoice_FY", "Stock_Items")
+# ★ 14 Dec 2026: Stock_Items (the till's item-by-item stock, agent 0.6.2 pilot → every store with 0.5.7) tells whether a
+# past-due transfer / return item is still in the store. Stores without the file show "–" for that, never a guess.
 DEST_ORDER = ("To VFL", "To our stores", "To other franchisees", "Destination not known")
 
 
@@ -117,7 +119,45 @@ def parse(texts: dict) -> dict:
                       "value": _num(r.get("GrossAmt")),
                       "dest": "Destination not known" if to is None else _dest(to), "to": _short(to or "")})
     grt = pd.DataFrame(g, columns=["code", "doc", "date", "pcs", "value", "dest", "to"]).drop_duplicates(["code", "doc"])
-    return {"orders": orders, "grt": grt}
+    return {"orders": orders, "grt": grt, **open_lines(texts)}
+
+
+def open_lines(texts: dict) -> dict:
+    """★ 14 Dec 2026 (Manav: "build 1 tonight" — overdue returns): every NOT-packed item line of a store transfer (STF)
+    or a RETURN TO VFL (NONGR = non-moving stock, DEFGR = defective; until now left out of this report), with its barcode,
+    and each store's stock by barcode from Stock_Items where the store sends it.
+      lines: kind stf|ret, code, order, date, due, barcode, item, pcs (open), rsp
+      stock: {code: {barcode: qty}} — only stores whose Stock_Items file was found"""
+    rows = []
+    for code, text in texts.get("GRT_Advice_FY", {}).items():
+        for r in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+            no = (r.get("AdviceNo") or "").strip()
+            if (r.get("BrownTape") or "").strip().lower() == "yes":
+                continue
+            kind = "stf" if no.upper().startswith("STF") else ("ret" if no.upper().startswith(("NONGR", "DEFGR")) else None)
+            d = _date(r.get("AdviceDate"))
+            if kind is None or d is None:
+                continue
+            q = _num(r.get("OrderQty"))
+            left = max(q - max(_num(r.get("PacketQty")), _num(r.get("TransferredQty"))), 0)
+            if left <= 0:
+                continue
+            due = _date(r.get("DueDate")) or d + dt.timedelta(days=7 if kind == "stf" else 30)
+            rows.append({"kind": kind, "code": code, "order": no, "date": d, "due": due,
+                         "why": ("Defective" if no.upper().startswith("DEFGR") else "Non-moving") if kind == "ret" else "",
+                         "barcode": (r.get("Barcode") or "").strip(), "item": (r.get("ItemName") or "").strip(),
+                         "pcs": left, "rsp": _num(r.get("RSP"))})
+    lines = pd.DataFrame(rows, columns=["kind", "code", "order", "date", "due", "why", "barcode", "item", "pcs", "rsp"])
+    stock = {}
+    for code, text in texts.get("Stock_Items", {}).items():
+        st = {}
+        for r in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+            b = (r.get("Barcode") or "").strip()
+            if b:
+                st[b] = st.get(b, 0) + _num(r.get("Qty"))
+        if st:
+            stock[code] = st
+    return {"lines": lines, "stock": stock}
 
 
 def fetch(kinds=KINDS) -> dict:
@@ -138,7 +178,8 @@ def fetch(kinds=KINDS) -> dict:
                                  corpora="allDrives", includeItemsFromAllDrives=True, supportsAllDrives=True,
                                  pageSize=1000, pageToken=tok, fields="nextPageToken, files(id,name,modifiedTime)").execute()
             for f in r.get("files", []):
-                m = re.match(rf"^(\d+)_.*{kind}_.*_to_(\d{{2}}-\d{{2}}-\d{{4}})\.csv$", f["name"])
+                # FY files end "_to_<date>.csv"; the day's stock file is just "<code>_<fc>_Stock_Items_<date>.csv"
+                m = re.match(rf"^(\d+)_.*{kind}_(?:.*_to_)?(\d{{2}}-\d{{2}}-\d{{4}})\.csv$", f["name"])
                 if not m:
                     continue
                 code, upto = int(m.group(1)), dt.datetime.strptime(m.group(2), "%d-%m-%Y").date()
