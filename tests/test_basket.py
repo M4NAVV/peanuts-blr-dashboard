@@ -23,16 +23,21 @@ def test_a_total_pools_the_bills_not_the_store_ratios(monkeypatch):
 
     monkeypatch.setattr(B, "_measures", fake)
     tab = pd.DataFrame([{"store": "A", "region": "South"}, {"store": "B", "region": "South"}])
-    tab.attrs["frames"] = (frame, frame)
+    tab.attrs["frames"] = (frame, frame, frame, frame)           # MTD, YTD, MTD last year, YTD last year
     t = B._total(L, tab, ["A", "B"], "TOTAL")
     assert seen[-1] == ["A", "B"] and t["m_basket"] == 10.0              # one pooled slice of both stores' rows
     rows = B.lines(L, tab, "ALL")
     assert [r["kind"] for r in rows] == ["head", "store", "store", "total", "grand"]
 
 
-def test_red_below_two_pieces_or_above_half_single_bills():
-    """9 Dec 2026 (Manav): "below 2 in basket, and above 50 in single bills, it goes red"."""
-    assert B.breach("m_basket", 1.99) and not B.breach("y_basket", 2.0)
-    assert B.breach("m_single", 50.1) and not B.breach("y_single", 50.0)
-    assert not B.breach("m_basket", None)
-    assert not B.breach("m_basket", 1.996) and not B.breach("m_single", 50.04)   # prints 2.00 / 50.0%: not red
+def test_red_means_worse_than_last_year():
+    """★ 15 Dec 2026 (Manav): growth / degrowth on last year, red if degrowth — basket DOWN, single-bill share UP."""
+    assert round(B.gd(2.0, 2.5), 6) == -20.0 and B.gd(2.0, None) is None and B.gd(2.0, 0) is None
+    assert B.worse("m_basket", -0.1) and not B.worse("y_basket", 0.3)
+    assert B.worse("m_single", 0.1) and not B.worse("y_single", -5.0)
+    assert not B.worse("m_basket", -0.04) and not B.worse("m_single", 0.04)   # prints -0.0% / +0.0%: not red
+    assert not B.worse("m_basket", None)
+
+
+def test_every_measure_has_this_year_last_year_and_gd():
+    assert len(B.COLS) == 13 and [h.split("\n")[-1] for h, _ in B.COLS[1:4]] == ["TY", "LY", "G/D %"]
