@@ -1,0 +1,145 @@
+"""Dead stock + transfer suggestions — the back-office cards (T12, 16 Dec 2026). House look (house_card), REPORT LAWS.
+Data comes in ready-made from the data platform (peanuts-data stock_reports.py: dead_stock, transfers, coverage), so
+this module draws only. Manav's rules: dead = no sale of the item (design · colour · size) at that store since it arrived
+there, bands 60–89 / 90–119 / 120+ days, valued at MRP; transfers = same city, to a store that sold the same design
+(any size) in the last 30 days and holds none in that size."""
+from __future__ import annotations
+
+import collections
+
+import pandas as pd
+
+import store_flows_report as SR
+
+D, WIDTH, LIST_ROWS = SR.D, SR.WIDTH, 30
+BANDS = ("60–89", "90–119", "120+")
+
+
+def _f(v):
+    return float(v or 0)
+
+
+def _pct(a, b):
+    return f"{100 * a / b:.1f}%" if b else D
+
+
+def card_dead(dead, coverage, asof):
+    import house_card as HC
+    by = collections.defaultdict(lambda: collections.defaultdict(float))
+    for r in dead:
+        f = by[r["store_code"]]
+        f[r["band"]] += _f(r["qty"])
+        f[r["band"] + "v"] += _f(r["value"])
+        f["pcs"] += _f(r["qty"])
+        f["val"] += _f(r["value"])
+    cov = {c["store_code"]: c for c in coverage}
+    stores = [(c["store_code"], c["store"], c["region"]) for c in coverage]
+    have = {k for k, c in cov.items() if c["with_dates"]}
+
+    # a store that sends no arrival dates shows its stock and "–"; totals add only the stores that do, so every
+    # figure in a total row covers the same stores (law 9) — its stock is kept apart as "stock_nd"
+    def fig(code):
+        c = cov[code]
+        if code not in have:
+            return {"has": 0, "stock_nd": _f(c["pcs"])}
+        return {**by.get(code, {}), "has": 1, "stock": _f(c["pcs"])}
+
+    def vals(f, name):
+        if not f.get("has"):
+            return [name, SR._z(f.get("stock_nd")), D, D, D, D, D, D], set()
+        return ([name, SR._z(f.get("stock")), SR._z(f.get("60–89")), SR._z(f.get("90–119")), SR._z(f.get("120+")),
+                 SR._m(f.get("val")), SR._m(f.get("120+v")), _pct(f.get("pcs", 0), f.get("stock", 0))], set())
+
+    rows, o = SR._banded(stores, fig, vals)
+    n = len(have)
+    cols = [("Store", "l"), ("Stock (pcs)", "r"), ("60–89 days (pcs)", "r"), ("90–119 days (pcs)", "r"),
+            ("120+ days (pcs)", "r"), ("Aged value (MRP)", "r"), ("120+ value (MRP)", "r"), ("Aged share of pieces", "r")]
+    tiles = [("Aged pieces", SR._z(o.get("pcs"))), ("Aged value (MRP)", SR._m(o.get("val"))),
+             ("120+ days value", SR._m(o.get("120+v"))), ("Stores covered", f"{n} of {len(stores)}")]
+    return HC.card("Dead stock", "Dead stock — no sale since it arrived", SR._when(asof), tiles, HC.grid(cols, rows, dense=True),
+                   f"An item (design · colour · size) with no sale of it at that store since it arrived there (the till's own "
+                   f"last-received and last-sold dates), by days since arrival · value at MRP · Input items (carry bags) left "
+                   f"out · '–' = the store does not send arrival dates yet ({n} of {len(stores)} do, so totals cover those "
+                   f"stores only) · stock that came with the 19 Apr 2026 takeover shows that date as its arrival, so its "
+                   f"real age is older · a customer return also counts as activity on the till", SR.WIDTH)
+
+
+def _best(tr):
+    """First (best) home per item line, and how many other homes it has."""
+    best, more = {}, collections.Counter()
+    for r in tr:
+        k = (r["a"], r["item_id"])
+        if k in best:
+            more[k] += 1
+        else:
+            best[k] = r
+    return best, more
+
+
+def card_transfers(tr, dead, coverage, asof):
+    import house_card as HC
+    best, _ = _best(tr)
+    cov = {c["store_code"]: c for c in coverage}
+    stores = [(c["store_code"], c["store"], c["region"]) for c in coverage]
+    aged = collections.defaultdict(float)
+    for r in dead:
+        aged[r["store_code"]] += _f(r["qty"])
+    by = collections.defaultdict(lambda: {"pcs": 0.0, "val": 0.0, "to": collections.Counter()})
+    for (a, _i), r in best.items():
+        by[a]["pcs"] += _f(r["qty"])
+        by[a]["val"] += _f(r["value"])
+        by[a]["to"][r["to_store"]] += _f(r["qty"])
+
+    tops = {}
+
+    def fig(code):
+        if not cov[code]["with_dates"]:
+            return {"has": 0}
+        f = by.get(code, {"pcs": 0.0, "val": 0.0, "to": collections.Counter()})
+        tops[cov[code]["store"]] = ", ".join(f"{k} {int(v)}" for k, v in f["to"].most_common(3))   # text: kept out of the sums
+        return {"has": 1, "aged": aged.get(code, 0.0), "pcs": f["pcs"], "val": f["val"]}
+
+    def vals(f, name):
+        if not f.get("has"):
+            return [name, D, D, D, D, D], set()
+        return [name, SR._z(f.get("aged")), SR._z(f.get("pcs")), SR._m(f.get("val")), _pct(f.get("pcs", 0), f.get("aged", 0)),
+                tops.get(name) or D], set()
+    rows, o = SR._banded(stores, fig, vals)
+    rows = [dict(r, vals=r["vals"][:5] + [D]) if r["kind"] in ("sub", "grand") else r for r in rows]
+    cols = [("Store", "l"), ("Aged (pcs)", "r"), ("With a better home (pcs)", "r"), ("Value (MRP)", "r"), ("Share of aged", "r"),
+            ("Most to", "L")]
+    tiles = [("Pieces to move", SR._z(o.get("pcs"))), ("Value (MRP)", SR._m(o.get("val"))),
+             ("Share of aged stock", _pct(o.get("pcs", 0), o.get("aged", 0)))]
+    return HC.card("Transfers", "Aged stock with a better home in the same city", SR._when(asof), tiles,
+                   HC.grid(cols, rows, dense=True),
+                   "Aged = 60+ days with no sale since it arrived · a better home = another of our VFL stores in the same city "
+                   "that sold the same design (any size) in the last 30 days and holds none of it in that size · each piece "
+                   "counted once, at its best home (the store that sold most of the design) · '–' = the store does not send "
+                   "arrival dates yet · the list of pieces follows", SR.WIDTH)
+
+
+def cards_transfer_list(tr, asof, rows_per=LIST_ROWS):
+    import house_card as HC
+    best, more = _best(tr)
+    by = collections.defaultdict(list)
+    for k, r in best.items():
+        by[r["from_store"]].append((k, r))
+    out = []
+    cols = [("Piece (design · colour · size)", "L"), ("Days since arrival", "r"), ("Pcs", "r"), ("Value (MRP)", "r"),
+            ("Send to", "L"), ("Sold there, 30 days (design pcs)", "r"), ("Other homes", "r")]
+    for store in sorted(by):
+        lines = sorted(by[store], key=lambda kr: (-int(kr[1]["days"]), kr[1]["to_store"], kr[1]["design"]))
+        pages = [lines[i:i + rows_per] for i in range(0, len(lines), rows_per)]
+        for n, pg in enumerate(pages, 1):
+            rows = []
+            for k, r in pg:
+                piece = " · ".join(x for x in (r["design"], str(r["colour"] or "").split("-", 1)[-1].strip().title(), r["size"]) if x)
+                rows.append({"kind": "store", "red": set(), "vals": [piece, f"{int(r['days'])}", SR._z(_f(r["qty"])), SR._m(_f(r["value"])),
+                                                                      r["to_store"], SR._z(_f(r["b_sold_design"])), SR._z(more[k])]})
+            tot = sum(_f(r["qty"]) for _, r in lines)
+            out.append(HC.card("Transfers", f"{store} — pieces to send ({n}/{len(pages)})", SR._when(asof),
+                               [("Pieces to send", SR._z(tot)), ("Value (MRP)", SR._m(sum(_f(r['value']) for _, r in lines)))],
+                               HC.grid(cols, rows, dense=True),
+                               "Oldest first · send to = the best home (sold most of the design in the last 30 days, holds none "
+                               "in that size) · other homes = further stores in the city that also qualify", SR.WIDTH))
+    return out
