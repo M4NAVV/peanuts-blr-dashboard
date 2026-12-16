@@ -146,8 +146,13 @@ def open_lines(texts: dict) -> dict:
             rows.append({"kind": kind, "code": code, "order": no, "date": d, "due": due,
                          "why": ("Defective" if no.upper().startswith("DEFGR") else "Non-moving") if kind == "ret" else "",
                          "barcode": (r.get("Barcode") or "").strip(), "item": (r.get("ItemName") or "").strip(),
-                         "pcs": left, "rsp": _num(r.get("RSP"))})
-    lines = pd.DataFrame(rows, columns=["kind", "code", "order", "date", "due", "why", "barcode", "item", "pcs", "rsp"])
+                         "pcs": left, "rsp": _num(r.get("RSP")),
+                         # ★ 16 Dec 2026: for the managers' "send these now" list — where it goes, and the piece in
+                         # the words on its tag (design · colour · size)
+                         "to": "VFL" if kind == "ret" else (_short(r.get("Destination") or "") or "not given"),
+                         "design": " · ".join(x for x in ((r.get("Cat1") or "").strip(), (r.get("Cat2") or "").strip(),
+                                                          (r.get("Cat4") or "").strip()) if x)})
+    lines = pd.DataFrame(rows, columns=["kind", "code", "order", "date", "due", "why", "barcode", "item", "pcs", "rsp", "to", "design"])
     stock = {}
     for code, text in texts.get("Stock_Items", {}).items():
         st = {}
@@ -312,6 +317,12 @@ def blocks(inp, code, asof, width: int, font_px: int = 30):
         out.append(A4._stack([cap, t], gap=8))
     else:
         out.append(A4._caption(width, "Store transfers (STF)", "no store transfer requests for this store this year"))
+    sn = send_now_rows(inp, code, asof)                  # ★ 16 Dec 2026: one line here; the list itself is on its own pages
+    out.append(A4._caption(width, "Send these now",
+                           "this store does not send its stock list yet, so the pieces to send cannot be listed" if sn is None
+                           else "nothing to send: no transfer or return request is past due or due this week for a piece in the store"
+                           if not sn else f"{int(sum(r['n'] for r in sn)):,} pcs to pack and send ({int(sum(r['n'] for r in sn if r['late'])):,} "
+                                          f"past due) — every piece is listed on the last page(s) of this pack"))
     rows, tot = grt_rows(inp, code, asof)
     # ★ 11 Dec 2026 (Manav: "we dont want any ruppee figures, this is just for the managers to understand pending etc
     # … only quantities and percentages"): pieces, and each destination's share of them
@@ -327,3 +338,73 @@ def blocks(inp, code, asof, width: int, font_px: int = 30):
     else:
         out.append(A4._caption(width, "Stock out — GRTs", "no GRTs this year"))
     return out
+
+
+# ---------------------------------------------------------------- ★ 16 Dec 2026: the managers' "SEND THESE NOW"
+# Manav, 14 Dec 2026 (option A): managers get a section on the page they already get each morning — their own pieces
+# that VFL asked to be sent (store transfers and returns to VFL) that are STILL IN THE STORE, past due first, then due
+# this week. Pieces only, no rupees (his manager rule, 11 Dec). Never "ask VFL to close" — that is the back office's.
+# Same function as the back office's "Past due — is the stock still here?" (store_flows_report.past_due), so the two
+# lists can never disagree.
+def send_now_rows(inp, code, asof, soon_days: int = 7):
+    import store_flows_report as SR
+    if (inp.get("stock") or {}).get(code) is None:
+        return None                                          # no stock list from this store: say so, never guess
+    ln = SR.past_due(inp, code, asof)
+    if ln.empty:
+        return []
+    ln = ln[(ln["in_pcs"] > 0) & (ln["late"] > -soon_days)].sort_values(["late", "date"], ascending=[False, True])
+    out = []
+    for _, r in ln.iterrows():
+        late = int(r["late"])
+        out.append({"when": f"{late} days late" if late > 0 else ("due today" if late == 0 else f"due in {-late} days"),
+                    "piece": r["design"] or r["item"], "bar": r["barcode"], "req": r["order"],
+                    "to": r["to"], "due": f"{r['due']:%d %b}", "n": float(r["in_pcs"]), "late": late > 0})
+    return out
+
+
+def send_now_pages(inp, code, store, asof, font_px: int = 30):
+    """[PIL A4 pages] the store's "Send these now" list on pages of its own at the end of the manager's pack — every
+    piece listed, the column headings on every page, nothing shrunk or cut (report law 6). One short page when there is
+    nothing to send or no stock list."""
+    from PIL import Image
+    import festive_admin as FADM
+    import snapshots_a4 as A4
+    W, M = A4.PAGE_W - 2 * A4.PRINT_MARGIN, A4.PRINT_MARGIN
+    rows = send_now_rows(inp, code, asof)
+    when = f"as of {pd.Timestamp(asof):%d %b %Y}"
+    spec = [("when", "text", "WHEN"), ("piece", "text", "PIECE (DESIGN · COLOUR · SIZE)"), ("bar", "text", "BARCODE"),
+            ("req", "text", "REQUEST"), ("to", "text", "SEND TO"), ("due", "text", "DUE"), ("n", "int", "PCS")]
+
+    def page(n, of, body):
+        pg = Image.new("RGB", (A4.PAGE_W, A4.PAGE_H), "white")
+        head = A4._heading(W, f"{store} — send these now" + (f" ({n}/{of})" if of > 1 else ""), when)
+        pg.paste(head, (M, M))
+        pg.paste(body, (M, M + head.height + 26))
+        return pg
+
+    if not rows:
+        return []                                            # nothing to list: the one-line note in blocks() says why
+    late = sum(r["n"] for r in rows if r["late"])
+    cap = A4._caption(W, "Send these now",
+                      f"pieces VFL asked this store to send (store transfers and returns to VFL) that are still in the "
+                      f"store's stock today · {int(late):,} pcs past due, oldest first, then those due in the next 7 days · "
+                      f"pack and send, then mark them packed in the POS · {len(rows):,} lines, {int(sum(r['n'] for r in rows)):,} pcs")
+    one = FADM.table_image(rows[:1], spec, W, font_px=font_px, spread_numbers=True)
+    two = FADM.table_image(rows[:2], spec, W, font_px=font_px, spread_numbers=True)
+    row_h = max(two.height - one.height, 1)
+    head_h = one.height - row_h
+    room = A4.PAGE_H - 2 * M - 220                           # page heading + gaps + footer air
+    chunks, i, first = [], 0, True
+    while i < len(rows):
+        avail = room - (cap.height + 8 if first else 0) - head_h
+        n = max(1, int(avail // row_h) - 1)                  # one row spare: a wrapped cell is taller
+        chunks.append(rows[i:i + n]); i += n; first = False
+    pages = []
+    for k, ch in enumerate(chunks):
+        t = FADM.table_image(ch, spec, W, font_px=font_px, spread_numbers=True)
+        body = A4._stack([cap, t], gap=8) if k == 0 else t
+        if M + body.height > A4.PAGE_H - M - 120:
+            raise RuntimeError(f"send-now page {k + 1} does not fit ({body.height}px) - refusing to cut it")
+        pages.append(page(k + 1, len(chunks), body))
+    return pages
