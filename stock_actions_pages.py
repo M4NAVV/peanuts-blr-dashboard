@@ -1,0 +1,194 @@
+"""The manager's "Your stock actions" pages at the end of the morning pack (16 Dec 2026; peanuts-data
+docs/STOCK_ACTIONS_DESIGN.md, Manav: "yes").
+
+The tasks come ready-made from the data platform's stock actions engine (peanuts-data stock_actions.py), which writes
+stock_tasks_<day>.json to Drive "Data platform checks" after each night's stock lists load. This module only reads that
+file and draws the store's pages — so the manager's list, the back office's figures and the bot always agree.
+
+Sections (pieces only — no rupees on a manager's page, Manav 11 Dec):
+  A  Send back to VFL     VFL's non-moving / defective return requests, pieces still in the store
+  B  VFL transfers        VFL's requests to send pieces to another store
+  C  Move to our stores   our own transfers, grouped by the store to send to (one bundle each)
+  D  Coming to you        what our other stores are sending this store — check it in
+  E  Push on the floor    the store's oldest unsold pieces with no better home
+Every piece listed, headings on every page, nothing shrunk or cut (report law 6).
+"""
+from __future__ import annotations
+
+import collections
+import json
+import os
+
+import pandas as pd
+
+PIECE_HEAD = "PIECE (DESIGN · COLOUR · SIZE)"
+
+
+def load():
+    """The newest stock_tasks_<day>.json, or an Exception saying why it could not be read (the page says so)."""
+    try:
+        from google.oauth2 import service_account
+        from googleapiclient.discovery import build
+        raw = os.environ.get("TAILORING_CREDS_JSON", "").strip()
+        root = os.environ.get("ACCOUNTS_FOLDER", "").strip()
+        if not raw or not root:
+            return RuntimeError("no Drive access or folder set for the stock actions")
+        s = build("drive", "v3", credentials=service_account.Credentials.from_service_account_info(
+            json.loads(raw), scopes=["https://www.googleapis.com/auth/drive.readonly"]), cache_discovery=False)
+        kw = dict(supportsAllDrives=True, includeItemsFromAllDrives=True)
+        f = s.files().list(q=f"'{root}' in parents and name='Data platform checks' and trashed=false", fields="files(id)",
+                           **kw).execute()["files"]
+        if not f:
+            return RuntimeError("the 'Data platform checks' folder was not found")
+        g = s.files().list(q=f"'{f[0]['id']}' in parents and name contains 'stock_tasks_' and trashed=false",
+                           fields="files(id,name)", orderBy="name desc", pageSize=5, **kw).execute()["files"]
+        if not g:
+            return RuntimeError("no stock actions file yet")
+        return json.loads(s.files().get_media(fileId=g[0]["id"], supportsAllDrives=True).execute())
+    except Exception as e:                                   # never a silent blank: the page says it could not be read
+        return e
+
+
+def _colour(facts):
+    c = str(facts.get("colour") or "").strip()
+    if c:
+        return c.split("-", 1)[-1].strip().title()
+    item = str(facts.get("item") or "")
+    rest = item.split("-", 1)[1] if "-" in item else ""
+    size = str(facts.get("size") or "").strip()
+    rest = rest.strip()
+    if size and rest.upper().endswith(size.upper()):
+        rest = rest[: -len(size)].strip()
+    return rest.title()
+
+
+def _piece(facts):
+    return " · ".join(x for x in (str(facts.get("design") or "").strip(), _colour(facts), str(facts.get("size") or "").strip()) if x)
+
+
+def _when(late):
+    late = int(late or 0)
+    return f"{late} days late" if late > 0 else ("due today" if late == 0 else f"due in {-late} days")
+
+
+def _short(name):
+    n = str(name or "").strip()
+    for p in ("Peanuts Retail Pvt. Ltd. - ", "Peanuts Retail Pvt Ltd - "):
+        if n.startswith(p):
+            n = n[len(p):]
+    return n or "not given"
+
+
+def sections(st, names):
+    """[(title, note, spec, rows)] for one store's record (st = rec['stores'][code]); names: {code: short store name}."""
+    batch = st.get("batch") or []
+    k = collections.defaultdict(list)
+    for t in batch:
+        k[t["kind"]].append(t)
+    out = []
+    if k[1]:
+        rows = [{"when": _when(t["facts"].get("late")), "piece": _piece(t["facts"]), "bar": t.get("barcode") or "",
+                 "req": t.get("request_no") or "", "why": t["facts"].get("why") or "", "n": float(t["pcs"])} for t in k[1]]
+        out.append(("A · Send back to VFL", "VFL's return requests (non-moving and defective) — the pieces are still in the "
+                    "store · pack them, then mark them packed in the POS",
+                    [("when", "text", "WHEN"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
+                     ("req", "text", "REQUEST"), ("why", "text", "WHY"), ("n", "int", "PCS")], rows))
+    if k[2]:
+        rows = [{"when": _when(t["facts"].get("late")), "piece": _piece(t["facts"]), "bar": t.get("barcode") or "",
+                 "req": t.get("request_no") or "", "to": _short(t.get("to_name")), "n": float(t["pcs"])} for t in k[2]]
+        out.append(("B · VFL transfers", "VFL's requests to send these pieces to another store — still in the store",
+                    [("when", "text", "WHEN"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
+                     ("req", "text", "REQUEST"), ("to", "text", "SEND TO"), ("n", "int", "PCS")], rows))
+    if k[3]:
+        k3 = sorted(k[3], key=lambda t: (str(t.get("to_name") or ""), -float(t["facts"].get("b_sold") or 0)))
+        rows = [{"to": t.get("to_name") or names.get(str(t.get("to_store")), t.get("to_store")), "piece": _piece(t["facts"]),
+                 "bar": t.get("barcode") or "", "days": int(t["facts"].get("days") or 0),
+                 "sold": float(t["facts"].get("b_sold") or 0), "n": float(t["pcs"])} for t in k3]
+        out.append(("C · Move to our stores", "not sold here since it arrived, and our store named sold this design "
+                    "(in other sizes) in the last 30 days and has none in this size · one bundle per store · raise the "
+                    "transfer in the POS and send",
+                    [("to", "text", "SEND TO"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
+                     ("days", "int", "DAYS UNSOLD HERE"), ("sold", "int", "DESIGN SOLD THERE (30 DAYS)"), ("n", "int", "PCS")], rows))
+    inc = st.get("incoming") or []
+    if inc:
+        rows = [{"from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]), "n": float(t["pcs"])}
+                for t in sorted(inc, key=lambda t: str(t["from"]))]
+        out.append(("D · Coming to you", "our other stores have been asked to send you these (your customers bought "
+                    "this design) — check them in when they arrive",
+                    [("from", "text", "FROM"), ("piece", "text", PIECE_HEAD), ("n", "int", "PCS")], rows))
+    if st.get("push"):
+        rows = [{"piece": _piece(t["facts"]), "bar": t.get("barcode") or "", "days": int(t["facts"].get("days") or 0),
+                 "n": float(t["pcs"])} for t in st["push"]]
+        out.append(("E · Push on the floor", "not sold here since it arrived and no other store of ours in the city "
+                    "is a better home — put these out and sell them",
+                    [("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"), ("days", "int", "DAYS SINCE ARRIVAL"),
+                     ("n", "int", "PCS")], rows))
+    return out
+
+
+def pages(rec, code, store, names=None, font_px: int = 30):
+    """[PIL A4 pages] the store's stock actions, or [] when it has none; one short page saying why when the file is missing."""
+    from PIL import Image
+    import festive_admin as FADM
+    import snapshots_a4 as A4
+    W, M = A4.PAGE_W - 2 * A4.PRINT_MARGIN, A4.PRINT_MARGIN
+    names = names or {}
+
+    def page(n, of, blocks, sub):
+        pg = Image.new("RGB", (A4.PAGE_W, A4.PAGE_H), "white")
+        head = A4._heading(W, f"{store} — your stock actions" + (f" ({n}/{of})" if of > 1 else ""), sub)
+        pg.paste(head, (M, M))
+        y = M + head.height + 26
+        for b in blocks:
+            pg.paste(b, (M, y))
+            y += b.height + 30
+        return pg
+
+    if isinstance(rec, Exception) or not rec:
+        return [page(1, 1, [A4._caption(W, "Stock actions", f"could not be read today ({type(rec).__name__ if rec else 'empty'})")], "")]
+    st = (rec.get("stores") or {}).get(str(code))
+    if not st:
+        return []
+    asof = pd.Timestamp(st.get("as_of") or rec.get("day"))
+    open_ = st.get("open") or {}
+    today = sum(float(t["pcs"]) for t in st.get("batch") or [])
+    sub = (f"stock as of the {asof:%d %b} close · today's batch {int(today):,} pcs · open in all: "
+           + " · ".join(f"{k} {int(v):,}" for k, v in open_.items() if k != "push on the floor" and v) )
+    secs = sections(st, names)
+    if not secs:
+        return []
+    room = A4.PAGE_H - 2 * M - 260
+    blocks, pages_ = [], []
+    used = 0
+
+    def flush():
+        nonlocal blocks, used
+        if blocks:
+            pages_.append(blocks)
+        blocks, used = [], 0
+
+    for title, note, spec, rows in secs:
+        cap = A4._caption(W, title, note)
+        one = FADM.table_image(rows[:1], spec, W, font_px=font_px, spread_numbers=True)
+        two = FADM.table_image(rows[:2], spec, W, font_px=font_px, spread_numbers=True) if len(rows) > 1 else one
+        row_h = max(two.height - one.height, 1)
+        head_h = one.height - (row_h if len(rows) > 1 else one.height // 2)
+        i = 0
+        while i < len(rows):
+            need_cap = i == 0
+            avail = room - used - (cap.height + 8 if need_cap else 0) - head_h - 30
+            n = int(avail // row_h) - 1
+            if n < 3 and used:                             # not worth starting here: a new page
+                flush()
+                continue
+            n = max(n, 1)
+            t = FADM.table_image(rows[i:i + n], spec, W, font_px=font_px, spread_numbers=True)
+            b = A4._stack([cap, t], gap=8) if need_cap else t
+            if used + b.height > room and used:
+                flush()
+                continue
+            blocks.append(b)
+            used += b.height + 30
+            i += n
+    flush()
+    return [page(k + 1, len(pages_), bl, sub) for k, bl in enumerate(pages_)]

@@ -317,12 +317,6 @@ def blocks(inp, code, asof, width: int, font_px: int = 30):
         out.append(A4._stack([cap, t], gap=8))
     else:
         out.append(A4._caption(width, "Store transfers (STF)", "no store transfer requests for this store this year"))
-    sn = send_now_rows(inp, code, asof)                  # ★ 16 Dec 2026: one line here; the list itself is on its own pages
-    out.append(A4._caption(width, "Send these now",
-                           "this store does not send its stock list yet, so the pieces to send cannot be listed" if sn is None
-                           else "nothing to send: no transfer or return request is past due or due this week for a piece in the store"
-                           if not sn else f"{int(sum(r['n'] for r in sn)):,} pcs to pack and send ({int(sum(r['n'] for r in sn if r['late'])):,} "
-                                          f"past due) — every piece is listed on the last page(s) of this pack"))
     rows, tot = grt_rows(inp, code, asof)
     # ★ 11 Dec 2026 (Manav: "we dont want any ruppee figures, this is just for the managers to understand pending etc
     # … only quantities and percentages"): pieces, and each destination's share of them
