@@ -1,8 +1,10 @@
-"""Dead stock + transfer suggestions — the back-office cards (T12, 16 Dec 2026). House look (house_card), REPORT LAWS.
-Data comes in ready-made from the data platform (peanuts-data stock_reports.py: dead_stock, transfers, coverage), so
-this module draws only. Manav's rules: dead = no sale of the item (design · colour · size) at that store since it arrived
-there, bands 60–89 / 90–119 / 120+ days, valued at MRP; transfers = same city, to a store that sold the same design
-(any size) in the last 30 days and holds none in that size."""
+"""VFL 15 · Dead stock + transfers — the back-office cards in the directors' morning pack (T12/T34). House look
+(house_card), REPORT LAWS. Data comes in ready-made from the data platform (peanuts-data stock_reports.py: dead_stock,
+transfers, coverage), so this module draws only.
+Manav's rules: dead = no sale of the item (design · colour · size) at that store since it arrived there, 120+ days since
+arrival ONLY (17 Dec 2026: "everywhere" — the 60/90 bands are gone), valued at MRP; transfers = same city, to a store that
+sold the same design (any size) in the last 30 days and holds none in that size. VFL stores only (17 Dec 12:05).
+Managers' piece lists live in their own pack (stock_actions_pages), so this report carries the store totals only."""
 from __future__ import annotations
 
 import collections
@@ -12,7 +14,7 @@ import pandas as pd
 import store_flows_report as SR
 
 D, WIDTH, LIST_ROWS = SR.D, SR.WIDTH, 30
-BANDS = ("60–89", "90–119", "120+")
+DEAD_DAYS = 120
 
 
 def _f(v):
@@ -28,8 +30,6 @@ def card_dead(dead, coverage, asof):
     by = collections.defaultdict(lambda: collections.defaultdict(float))
     for r in dead:
         f = by[r["store_code"]]
-        f[r["band"]] += _f(r["qty"])
-        f[r["band"] + "v"] += _f(r["value"])
         f["pcs"] += _f(r["qty"])
         f["val"] += _f(r["value"])
     cov = {c["store_code"]: c for c in coverage}
@@ -42,26 +42,27 @@ def card_dead(dead, coverage, asof):
         c = cov[code]
         if code not in have:
             return {"has": 0, "stock_nd": _f(c["pcs"])}
-        return {**by.get(code, {}), "has": 1, "stock": _f(c["pcs"])}
+        return {**by.get(code, {}), "has": 1, "stock": _f(c["pcs"]), "sval": _f(c["value"])}
 
     def vals(f, name):
         if not f.get("has"):
-            return [name, SR._z(f.get("stock_nd")), D, D, D, D, D, D], set()
-        return ([name, SR._z(f.get("stock")), SR._z(f.get("60–89")), SR._z(f.get("90–119")), SR._z(f.get("120+")),
-                 SR._m(f.get("val")), SR._m(f.get("120+v")), _pct(f.get("pcs", 0), f.get("stock", 0))], set())
+            return [name, SR._z(f.get("stock_nd")), D, D, D, D, D], set()
+        return ([name, SR._z(f.get("stock")), SR._m(f.get("sval")), SR._z(f.get("pcs")), SR._m(f.get("val")),
+                 _pct(f.get("pcs", 0), f.get("stock", 0)), _pct(f.get("val", 0), f.get("sval", 0))], set())
 
     rows, o = SR._banded(stores, fig, vals)
     n = len(have)
-    cols = [("Store", "l"), ("Stock (pcs)", "r"), ("60–89 days (pcs)", "r"), ("90–119 days (pcs)", "r"),
-            ("120+ days (pcs)", "r"), ("Aged value (MRP)", "r"), ("120+ value (MRP)", "r"), ("Aged share of pieces", "r")]
-    tiles = [("Aged pieces", SR._z(o.get("pcs"))), ("Aged value (MRP)", SR._m(o.get("val"))),
-             ("120+ days value", SR._m(o.get("120+v"))), ("Stores covered", f"{n} of {len(stores)}")]
-    return HC.card("Dead stock", "Dead stock — no sale since it arrived", SR._when(asof), tiles, HC.grid(cols, rows, dense=True),
-                   f"An item (design · colour · size) with no sale of it at that store since it arrived there (the till's own "
-                   f"last-received and last-sold dates), by days since arrival · value at MRP · Input items (carry bags) left "
-                   f"out · '–' = the store does not send arrival dates yet ({n} of {len(stores)} do, so totals cover those "
-                   f"stores only) · stock that came with the 19 Apr 2026 takeover shows that date as its arrival, so its "
-                   f"real age is older · a customer return also counts as activity on the till", SR.WIDTH)
+    cols = [("Store", "l"), ("Stock (pcs)", "r"), ("Stock value (MRP)", "r"), ("Dead (pcs)", "r"), ("Dead value (MRP)", "r"),
+            ("Dead share of pieces", "r"), ("Dead share of value", "r")]
+    tiles = [("Dead pieces", SR._z(o.get("pcs"))), ("Dead value (MRP)", SR._m(o.get("val"))),
+             ("Share of stock value", _pct(o.get("val", 0), o.get("sval", 0))), ("Stores covered", f"{n} of {len(stores)}")]
+    return HC.card("VFL 15 · Dead stock", f"Dead stock — {DEAD_DAYS}+ days, no sale since it arrived", SR._when(asof), tiles,
+                   HC.grid(cols, rows, dense=True),
+                   f"Dead = an item (design · colour · size) with no sale of it at that store in the {DEAD_DAYS}+ days since "
+                   f"it arrived there (the till's own last-received and last-sold dates) · value at MRP · VFL stores only · "
+                   f"carry bags left out · '–' = the store does not send arrival dates yet ({n} of {len(stores)} do, so "
+                   f"totals cover those stores only) · stock that came with the 19 Apr 2026 takeover shows that date as its "
+                   f"arrival, so its real age is older · a customer return also counts as activity on the till", SR.WIDTH)
 
 
 def _best(tr):
@@ -106,16 +107,17 @@ def card_transfers(tr, dead, coverage, asof):
                 tops.get(name) or D], set()
     rows, o = SR._banded(stores, fig, vals)
     rows = [dict(r, vals=r["vals"][:5] + [D]) if r["kind"] in ("sub", "grand") else r for r in rows]
-    cols = [("Store", "l"), ("Aged (pcs)", "r"), ("With a better home (pcs)", "r"), ("Value (MRP)", "r"), ("Share of aged", "r"),
+    cols = [("Store", "l"), ("Dead (pcs)", "r"), ("With a better home (pcs)", "r"), ("Value (MRP)", "r"), ("Share of dead", "r"),
             ("Most to", "L")]
     tiles = [("Pieces to move", SR._z(o.get("pcs"))), ("Value (MRP)", SR._m(o.get("val"))),
-             ("Share of aged stock", _pct(o.get("pcs", 0), o.get("aged", 0)))]
-    return HC.card("Transfers", "Aged stock with a better home in the same city", SR._when(asof), tiles,
+             ("Share of dead stock", _pct(o.get("pcs", 0), o.get("aged", 0)))]
+    return HC.card("VFL 15 · Transfers", "Dead stock with a better home in the same city", SR._when(asof), tiles,
                    HC.grid(cols, rows, dense=True),
-                   "Aged = 60+ days with no sale since it arrived · a better home = another of our VFL stores in the same city "
-                   "that sold the same design (any size) in the last 30 days and holds none of it in that size · each piece "
+                   f"Dead = {DEAD_DAYS}+ days with no sale since it arrived · a better home = another of our VFL stores in the same city "
+                   "that sold 2+ of the same design (any size) in the last 30 days and holds none of it in that size · pieces VFL "
+                   "has asked back are left out (they go to VFL first) · the same rule as the managers' daily list · each piece "
                    "counted once, at its best home (the store that sold most of the design) · '–' = the store does not send "
-                   "arrival dates yet · the list of pieces follows", SR.WIDTH)
+                   "arrival dates yet · the piece lists are in each manager's own pack (stock actions)", SR.WIDTH)
 
 
 def cards_transfer_list(tr, asof, rows_per=LIST_ROWS):
@@ -143,3 +145,26 @@ def cards_transfer_list(tr, asof, rows_per=LIST_ROWS):
                                "Oldest first · send to = the best home (sold most of the design in the last 30 days, holds none "
                                "in that size) · other homes = further stores in the city that also qualify", SR.WIDTH))
     return out
+
+
+def _a4(im):
+    """Pad a card to A4 proportions (white below), so every page of the pack prints as A4 (Manav 17 Dec: 'stick to A4')."""
+    from PIL import Image
+    h = round(im.width * 842 / 595)
+    if im.height >= h:
+        return im
+    page = Image.new("RGB", (im.width, h), im.getpixel((5, im.height - 5)))
+    page.paste(im, (0, 0))
+    return page
+
+
+def build_cards(data, asof):
+    return [card_dead(data["dead"], data["coverage"], asof),
+            card_transfers(data["transfers"], data["dead"], data["coverage"], asof)]
+
+
+def build_pdf(data, asof, basis_label: str = "") -> tuple[str, bytes]:
+    """data = {"dead", "transfers", "coverage"} (stock_reports.py rows, VFL stores, 120+ days) → (file name, A4 PDF)."""
+    import house_card as HC
+    ims = [_a4(i) for i in HC.images(build_cards(data, asof), WIDTH)]
+    return (f"VFL DEAD STOCK AND TRANSFERS {asof:%d %b %Y}.pdf".upper(), HC.images_pdf(ims))
