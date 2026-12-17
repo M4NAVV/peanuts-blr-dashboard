@@ -109,6 +109,7 @@ def _read_raw() -> pd.DataFrame:
 # --------------------------------------------------------------------------- #
 def store_master() -> pd.DataFrame:
     m = pd.read_csv(_MASTER_PATH)
+    m = _with_new_stores(m, "portfolio_rows")
     m["code"] = pd.to_numeric(m["code"], errors="coerce").astype("Int64")
     m["takeover_date"] = pd.to_datetime(m["takeover_date"], errors="coerce")
     m["is_vfl"] = m["is_vfl"].astype(bool)
@@ -729,8 +730,20 @@ _GD_VALUE_COLS = ["Sum of YTD_LY", "Sum of YTD_TY", "Sum of MTD_LY", "Sum of MTD
                   "Sum of PROJECTED MTD", "Sum of LY FULL SALES", "Sum of PROJECTED YTD", "Sum of TTM SALES"]
 
 
+def _with_new_stores(m: pd.DataFrame, shape: str) -> pd.DataFrame:
+    """★ T36 step 2 (17 Dec 2026): + rows for NEW stores storemaster knows and this CSV does not (store_registry).
+    The CSV row always wins; no live master → the CSV exactly as before."""
+    try:
+        import store_registry as SR
+        extra = getattr(SR, shape)(pd.to_numeric(m["code"], errors="coerce").dropna().astype(int))
+    except Exception:
+        return m
+    return pd.concat([m, extra], ignore_index=True) if len(extra) else m
+
+
 def gd_store_attrs() -> pd.DataFrame:
     a = pd.read_csv(os.path.join(_DIR, "gd_store_attrs.csv"))
+    a = _with_new_stores(a, "gd_rows")
     a["code"] = a["code"].astype(int)
     for c in ["closed", "doo", "store_name_main", "location_main", "region", "new_old"]:
         a[c] = a[c].fillna("").astype(str)

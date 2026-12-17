@@ -114,6 +114,96 @@ VFL = {  # (region, format) -> [(code, name in the ranked tables, short name for
     ("SOUTH", "MANYAVAR"): [(114, "DVG ROAD", "DVG Road"), (109, "KAMRAJ ROAD", "Kamraj Road"),
                             (113, "CMH ROAD", "CMH Road")],
 }
+# ★ A NEW STORE PLACES ITSELF FROM STOREMASTER (T36 step 2, Manav 17 Dec 12:40: "important to get done"). The team fills
+# only storemaster (+ Targets New and the afternoonsales row); a code open there, first bill from NEW_FROM up to the
+# day, on none of the layouts above, is placed by the same rules everywhere:
+#   KARNATAKA → South (VFL: the South list + its VFL format block; non-VFL: `non_vfl` below, brand by brand);
+#   else East & NE — CITY SILIGURI → the Siliguri block its LOCATION names (City Centre / Cosmos / Planet / Vega, else
+#   On Road); any other city → that city's Outstation band (a new band at the end if the city is new); a VFL store
+#   also joins its region's VFL block by format (STORE NAME with MOHEY → "MANYAVAR & MOHEY", else "MANYAVAR").
+# The named lists above always WIN; derivation only fills codes they do not hold. Never a legacy row (NEW_FROM).
+NEW_FROM = dt.date(2026, 12, 1)
+NON_STORE_CODES = {1001}                                 # head office (master_lookup.NON_STORE_CODES)
+
+
+@dataclass
+class Layout:
+    siliguri: list
+    outstation: list
+    south: list
+    vfl: dict
+    placed: list                                         # [(code, where)] derived this run, for the footnote / log
+
+
+def _fixed_codes() -> set[int]:
+    return ({c for _, g in SILIGURI for c, _ in g} | {c for _, g in OUTSTATION for c, _ in g}
+            | {c for c, _ in SOUTH} | {c for c, _ in NON_VFL})
+
+
+def _new_codes(d: "Day") -> list[int]:
+    fixed = _fixed_codes()
+    out = []
+    for c, m in sorted(d.master.items()):
+        if c in fixed or c in d.closed or c in NON_STORE_CODES:
+            continue
+        first = _date(m.get("FIRST BILL DATE"))
+        if first and NEW_FROM <= first <= d.date:
+            out.append(c)
+    return out
+
+
+def _is_vfl(m: dict) -> bool:
+    return str(m.get("PRINCIPAL", "")).strip().upper() == "VFL"
+
+
+def _vfl_format(m: dict) -> str:
+    return "MANYAVAR & MOHEY" if "MOHEY" in str(m.get("STORE NAME", "")).upper() else "MANYAVAR"
+
+
+def _city_key(city: str) -> str:
+    """Storemaster spells some cities differently from his bands (BHUBANESHWAR / BHUBANESWAR)."""
+    return re.sub(r"[^A-Z]", "", city.upper()).replace("SH", "S")
+
+
+def layout(d: "Day") -> Layout:
+    """His layouts, plus any new store storemaster knows, placed by the rules above. Copies — the constants never move."""
+    sil = [(b, list(g)) for b, g in SILIGURI]
+    out = [(c, list(g)) for c, g in OUTSTATION]
+    south = list(SOUTH)
+    vfl = {k: list(v) for k, v in VFL.items()}
+    placed = []
+    for c in _new_codes(d):
+        m = d.master[c]
+        brand = str(m.get("STORE NAME", "")).strip().upper()
+        loc = str(m.get("LOCATION", "")).strip().upper()
+        city = str(m.get("CITY", "")).strip().upper()
+        state = str(m.get("STATE", "")).strip().upper()
+        if state == "KARNATAKA":
+            if not _is_vfl(m):
+                continue                                 # South non-VFL: `non_vfl` places it, brand by brand
+            south.append((c, loc))
+            vfl[("SOUTH", _vfl_format(m))].append((c, loc, loc.title()))
+            placed.append((c, "South VFL"))
+            continue
+        if city == "SILIGURI":
+            block = next((b for b, key in (("CITY CENTRE MALL", "CITY CENTRE"), ("COSMOS MALL", "COSMOS"),
+                                           ("PLANET MALL", "PLANET"), ("VEGA MALL", "VEGA")) if key in loc), "ON ROAD")
+            next(g for b, g in sil if b == block).append((c, brand))
+            placed.append((c, f"Siliguri · {block}"))
+        else:
+            band = next((g for name, g in out if _city_key(name) == _city_key(city)), None)
+            if band is None:
+                band = []
+                out.append((city, band))
+            band.append((c, f"{brand} {loc}" if loc and loc != city else brand))
+            placed.append((c, f"Outstation · {city}"))
+        if _is_vfl(m):
+            fmt = _vfl_format(m)
+            short = (loc or city).title()
+            vfl[("EAST", fmt)].append((c, f"{fmt} {loc or city}", short))
+    return Layout(sil, out, south, vfl, placed)
+
+
 # Image 5 (store-wise) reads city / location / brand. Storemaster's own words, except where his sheet names a
 # place or a brand differently (Planet Mall is storemaster's "Sevok Road" 58; 18 and 45 trade as Gini & Jony).
 STOREWISE_OVERRIDE = {
@@ -222,11 +312,17 @@ def check(d: Day, today: dt.date) -> list[str]:
     why = []
     if d.date != today:
         why.append(f"the sheet's DATE is {d.date:%d %b %Y}, not today ({today:%d %b %Y}) — yesterday's figures?")
-    listed = ({c for _, g in SILIGURI for c, _ in g} | {c for _, g in OUTSTATION for c, _ in g} | {c for c, _ in SOUTH}
-              | set(non_vfl(d)))
-    stray = sorted(set(d.sale) - listed)
+    L = layout(d)
+    listed = ({c for _, g in L.siliguri for c, _ in g} | {c for _, g in L.outstation for c, _ in g}
+              | {c for c, _ in L.south} | set(non_vfl(d)))
+    # ★ A STRAY IS NOW ONLY A CODE STOREMASTER DOES NOT KNOW (T36 step 2): a store it knows is placed by `layout`.
+    stray = sorted(c for c in set(d.sale) - listed if c not in d.master)
     if stray:
-        why.append(f"store code(s) {stray} are in the tab but on none of the seven layouts — add them to afternoon.py")
+        why.append(f"store code(s) {stray} are in the tab but not in storemaster — add them to storemaster first")
+    unplaced = sorted(c for c in set(d.sale) - listed if c in d.master and c not in d.closed)
+    if unplaced:
+        why.append(f"store code(s) {unplaced} are in storemaster but cannot be placed — check STATE / CITY / "
+                   f"FIRST BILL DATE (a first bill before {NEW_FROM:%d %b %Y} is never placed by itself)")
     missing = sorted(c for c in listed - set(d.sale) if c not in d.closed)
     if missing:
         why.append(f"open store code(s) {missing} are missing from the tab")
@@ -345,7 +441,8 @@ def img_siliguri(d: Day) -> str:
              + "".join(_row(n, d.sale.get(c)) for c, n in rows)
              + f"<tr class=sub><td>{esc(label)} TOTAL</td><td class=r>{inr(tot)}</td></tr></table>")
         return h, tot
-    parts = {name: block(name, rows) for name, rows in SILIGURI}
+    L = layout(d)
+    parts = {name: block(name, rows) for name, rows in L.siliguri}
     left = "".join(parts[n][0] for n in ("CITY CENTRE MALL", "PLANET MALL"))
     right = "".join(parts[n][0] for n in ("COSMOS MALL", "ON ROAD", "VEGA MALL"))
     total = sum(t for _, t in parts.values())
@@ -353,14 +450,15 @@ def img_siliguri(d: Day) -> str:
             f"<table style='margin-top:22px'><tr class=tot><td>SILIGURI STORE TOTAL</td><td class=r>{inr(total)}</td></tr></table>")
     tiles = [("Siliguri total", inr(total)), ("City Centre", inr(parts["CITY CENTRE MALL"][1])),
              ("Cosmos", inr(parts["COSMOS MALL"][1])), ("Planet Mall", inr(parts["PLANET MALL"][1]))]
-    codes = [c for _, g in SILIGURI for c, _ in g]
+    codes = [c for _, g in L.siliguri for c, _ in g]
     return page("Siliguri", "Siliguri — Mall & On Road", d, tiles, body,
                 "Net sales till the afternoon cut-off" + _missing_note(d, codes))
 
 
 def img_outstation(d: Day) -> str:
     rows, city_tot = [], {}
-    for city, stores in OUTSTATION:
+    L = layout(d)
+    for city, stores in L.outstation:
         stores = [(c, n) for c, n in stores if c not in d.closed]
         if not stores:
             continue
@@ -374,7 +472,7 @@ def img_outstation(d: Day) -> str:
             f"<tr class=tot><td>OUTSTATION TOTAL</td><td class=r>{inr(total)}</td></tr></table>")
     tiles = [("Outstation total", inr(total)), ("Kolkata", inr(city_tot.get("KOLKATA"))),
              ("Top city", top.title()), ("Cities", str(len(city_tot)))]
-    codes = [c for _, g in OUTSTATION for c, _ in g]
+    codes = [c for _, g in L.outstation for c, _ in g]
     return page("East · Outstation", "Outstation — City Wise", d, tiles, body,
                 "All East stores outside Siliguri" + _missing_note(d, codes))
 
@@ -410,8 +508,9 @@ def _band6(t) -> str:
 
 def img_vfl_region(d: Day, region: str) -> str:
     rows, sale, ps, pt, best = [], 0.0, 0.0, 0.0, (None, -1)
+    V = layout(d).vfl
     for fmt, label in (("MANYAVAR & MOHEY", "MANYAVAR & MOHEY"), ("MANYAVAR", "MANYAVAR")):
-        stores = VFL[(region, fmt)]
+        stores = V[(region, fmt)]
         r, s, a, b = _ranked(d, stores, label)
         rows += [_band6(f"{label} STORES")] + r
         sale, ps, pt = sale + s, ps + a, pt + b
@@ -422,7 +521,7 @@ def img_vfl_region(d: Day, region: str) -> str:
                 f"<td></td><td class=r>{pct(ps, pt)}</td></tr>")
     tiles = [("Afternoon sale", inr(sale)), ("Day target", inr(pt or None)), ("Achieved", pct(ps, pt, 1)),
              ("No. 1 store", best[0] or "—")]
-    codes = [c for f in ("MANYAVAR & MOHEY", "MANYAVAR") for c, _, _ in VFL[(region, f)]]
+    codes = [c for f in ("MANYAVAR & MOHEY", "MANYAVAR") for c, _, _ in V[(region, f)]]
     return page(f"{region.title()} VFL stores", f"{region.title()} VFL Stores — Rank Wise", d, tiles,
                 f"<table>{HEAD6}{''.join(rows)}</table>",
                 "Ranked within each block by afternoon sale · Achieved = afternoon sale vs full-day target, over stores "
@@ -431,8 +530,9 @@ def img_vfl_region(d: Day, region: str) -> str:
 
 def img_vfl_both(d: Day) -> str:
     rows, sale, ps, pt, live, active = [], 0.0, 0.0, 0.0, 0, 0
+    V = layout(d).vfl
     for region, label in (("EAST", "EAST VFL"), ("SOUTH", "SOUTH VFL")):
-        stores = VFL[(region, "MANYAVAR & MOHEY")] + VFL[(region, "MANYAVAR")]
+        stores = V[(region, "MANYAVAR & MOHEY")] + V[(region, "MANYAVAR")]
         r, s, a, b = _ranked(d, stores, label)
         rows += [_band6(f"{label} STORES")] + r
         sale, ps, pt = sale + s, ps + a, pt + b
@@ -443,7 +543,7 @@ def img_vfl_both(d: Day) -> str:
                 f"<td></td><td class=r>{pct(ps, pt)}</td></tr>")
     tiles = [("Combined sale", inr(sale)), ("Day target", inr(pt or None)), ("Achieved", pct(ps, pt, 1)),
              ("Live stores", f"{live} / {active}")]
-    codes = [c for v in VFL.values() for c, _, _ in v]
+    codes = [c for v in V.values() for c, _, _ in v]
     return page("East + South VFL stores", "East + South VFL — Rank Wise", d, tiles,
                 f"<table>{HEAD6}{''.join(rows)}</table>",
                 "Ranked within each zone by afternoon sale · Achieved = afternoon sale vs full-day target · "
@@ -481,8 +581,9 @@ def _city_block(d: Day, codes: list[int], rows: list[str], cities: set, city_tot
 
 
 def img_storewise(d: Day) -> str:
-    east = [c for _, g in SILIGURI for c, _ in g] + [c for _, g in OUTSTATION for c, _ in g]
-    south = [c for c, _ in SOUTH]
+    L = layout(d)
+    east = [c for _, g in L.siliguri for c, _ in g] + [c for _, g in L.outstation for c, _ in g]
+    south = [c for c, _ in L.south]
     nv = non_vfl(d)
     rows, grand, region_tot, cities = [], 0.0, {}, set()
     sub = lambda label, v: rows.append(f"<tr class=sub><td colspan=3>{esc(label)}</td><td class=r>{inr(v)}</td></tr>")
@@ -528,9 +629,10 @@ def img_summary(d: Day) -> str:
         s, live, act = line(codes)
         return (f"<tr class='{cls}'><td>{esc(label)}</td><td class=r>{inr(s)}</td><td class=r>{live} / {act}</td>"
                 f"<td class=r>{inr(s / act) if act else '—'}</td></tr>")
-    sil = [c for _, g in SILIGURI for c, _ in g]
-    out = [c for _, g in OUTSTATION for c, _ in g]
-    south = [c for c, _ in SOUTH]
+    L = layout(d)
+    sil = [c for _, g in L.siliguri for c, _ in g]
+    out = [c for _, g in L.outstation for c, _ in g]
+    south = [c for c, _ in L.south]
     nv = non_vfl(d)
     # ★ fixed widths, so the zone table and the VFL table line up column for column
     head = ("<colgroup><col style='width:46%'><col style='width:20%'><col style='width:16%'><col style='width:18%'></colgroup>"
@@ -540,7 +642,7 @@ def img_summary(d: Day) -> str:
             + ((tr("SOUTH · VFL", south) + tr("SOUTH · NON VFL", nv) + tr("SOUTH ZONE TOTAL", south + nv, "sub"))
                if nv else tr("SOUTH ZONE", south))
             + tr("GRAND TOTAL", sil + out + south + nv, "tot") + "</table>")
-    fmts = [(f"{r} · {f}", [c for c, _, _ in VFL[(r, f)]]) for r in ("EAST", "SOUTH") for f in ("MANYAVAR & MOHEY", "MANYAVAR")]
+    fmts = [(f"{r} · {f}", [c for c, _, _ in L.vfl[(r, f)]]) for r in ("EAST", "SOUTH") for f in ("MANYAVAR & MOHEY", "MANYAVAR")]
     vfl_all = [c for _, cs in fmts for c in cs]
     vfl = (f"<table style='margin-top:30px'>{head}<tr class=band><td colspan=4>VFL STORES · FORMAT WISE</td></tr>"
            + "".join(tr(l, cs) for l, cs in fmts) + tr("VFL TOTAL", vfl_all, "grand") + "</table>")

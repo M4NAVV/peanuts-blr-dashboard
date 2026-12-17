@@ -104,3 +104,75 @@ def test_a_new_non_vfl_store_lands_in_the_band_from_storemaster():
     d.master[116]["FIRST BILL DATE"] = "20-12-2026"
     d.date = A.dt.date(2026, 12, 21)
     assert A.non_vfl(d) == [115, 116]
+
+
+# ★ T36 step 2 (17 Dec 2026): a store the team adds ONLY to storemaster places itself on every page.
+def _with_fake_stores():
+    import afternoon_sale as A
+    import dataclasses, datetime
+    d = dataclasses.replace(A.sample(), date=datetime.date(2026, 12, 17))   # after A.NEW_FROM
+    day = d.date
+    first = day.strftime("%d-%m-%Y")
+    fake = {999: {"STORE CODE": "999", "STORE NAME": "MANYAVAR & MOHEY", "LOCATION": "Test Mall", "CITY": "KOLKATA",
+                  "STATE": "WEST BENGAL", "PRINCIPAL": "VFL", "FIRST BILL DATE": first, "CLOSURE DATE": ""},
+            998: {"STORE CODE": "998", "STORE NAME": "TEST BRAND", "LOCATION": "Test Road", "CITY": "BENGALURU",
+                  "STATE": "KARNATAKA", "PRINCIPAL": "TST", "FIRST BILL DATE": first, "CLOSURE DATE": ""},
+            997: {"STORE CODE": "997", "STORE NAME": "MANYAVAR", "LOCATION": "TEST ROAD", "CITY": "BENGALURU",
+                  "STATE": "KARNATAKA", "PRINCIPAL": "VFL", "FIRST BILL DATE": first, "CLOSURE DATE": ""}}
+    d.master.update(fake)
+    d.sale.update({999: 99_999.0, 998: 9_998.0, 997: 99_700.0})
+    d.target.update({999: 150_000.0, 997: 120_000.0})
+    return A, d
+
+
+def test_fake_storemaster_rows_place_themselves():
+    A, d = _with_fake_stores()
+    L = A.layout(d)
+    assert (999, "MANYAVAR & MOHEY TEST MALL") in dict(L.outstation)["KOLKATA"]
+    assert any(c == 999 for c, _, _ in L.vfl[("EAST", "MANYAVAR & MOHEY")])
+    assert any(c == 997 for c, _, _ in L.vfl[("SOUTH", "MANYAVAR")]) and (997, "TEST ROAD") in L.south
+    assert 998 in A.non_vfl(d) and all(c != 998 for c, _ in L.south)
+    assert A.check(d, d.date) == []
+    html = A.img_storewise(d) + A.img_summary(d) + A.img_vfl_both(d) + A.img_outstation(d)
+    for v in ("99,999", "9,998", "99,700"):
+        assert v in html
+
+
+def test_a_code_storemaster_does_not_know_still_stops_the_send():
+    A, d = _with_fake_stores()
+    d.sale[996] = 1.0
+    assert any("not in storemaster" in w for w in A.check(d, d.date))
+
+
+def test_a_legacy_open_row_is_never_swept_up():
+    A, d = _with_fake_stores()
+    d.master[999]["FIRST BILL DATE"] = "01-04-2019"
+    assert all(c != 999 for _, g in A.layout(d).outstation for c, _ in g)
+
+
+def test_store_registry_fills_only_missing_new_open_codes():
+    import pandas as pd
+    import store_registry as SR
+    m = pd.DataFrame([
+        {"STORE CODE": "999", "STORE NAME": "MANYAVAR & MOHEY", "LOCATION": "TEST MALL", "CITY": "KOLKATA",
+         "STATE": "WEST BENGAL", "PRINCIPAL": "VFL", "CARPET": "3000", "FIRST BILL DATE": "16-12-2026", "CLOSURE DATE": ""},
+        {"STORE CODE": "998", "STORE NAME": "TEST BRAND", "LOCATION": "TEST ROAD", "CITY": "BENGALURU",
+         "STATE": "KARNATAKA", "PRINCIPAL": "TST", "CARPET": "900", "FIRST BILL DATE": "16-12-2026", "CLOSURE DATE": ""},
+        {"STORE CODE": "997", "STORE NAME": "MANYAVAR", "LOCATION": "TEST ROAD", "CITY": "BENGALURU",
+         "STATE": "KARNATAKA", "PRINCIPAL": "VFL", "CARPET": "1200", "FIRST BILL DATE": "16-12-2026", "CLOSURE DATE": ""},
+        {"STORE CODE": "35", "STORE NAME": "CASUALS", "LOCATION": "Hill Cart Road", "CITY": "SILIGURI",
+         "STATE": "WEST BENGAL", "PRINCIPAL": "ORP", "CARPET": "150", "FIRST BILL DATE": "01-04-2008", "CLOSURE DATE": ""},
+        {"STORE CODE": "996", "STORE NAME": "SHUT", "LOCATION": "X", "CITY": "KOLKATA", "STATE": "WEST BENGAL",
+         "PRINCIPAL": "VFL", "CARPET": "1", "FIRST BILL DATE": "10-12-2026", "CLOSURE DATE": "15-12-2026"},
+        {"STORE CODE": "1001", "STORE NAME": "HO", "LOCATION": "Sevok Road", "CITY": "SILIGURI", "STATE": "WEST BENGAL",
+         "PRINCIPAL": "PRPL", "CARPET": "2600", "FIRST BILL DATE": "X", "CLOSURE DATE": ""}])
+    n = SR.new_stores(m, today="2026-12-17")
+    assert sorted(n["code"]) == [997, 998, 999]
+    r = n.set_index("code")
+    assert r.loc[999, "region"] == "East & NE" and r.loc[999, "is_vfl"]
+    assert r.loc[998, "region"] == "South" and not r.loc[998, "is_vfl"]
+    p = SR.portfolio_rows([999], n)
+    assert sorted(p["code"]) == [997, 998]                                  # the CSV's own row wins
+    g = SR.gd_rows([], n).set_index("code")
+    assert g.loc[998, "location_tl"] == "Non VFL" and g.loc[997, "location_tl"] == "Bengaluru"
+    assert g.loc[999, "doo"] == "2026-12-16" and g.loc[999, "ca"] == 3000.0
