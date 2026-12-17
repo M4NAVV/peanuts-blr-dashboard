@@ -74,15 +74,16 @@ OUTSTATION = [  # (city, [(code, name)])
 ]
 SOUTH = [(107, "GRAND KAMRAJ ROAD"), (108, "COMMERCIAL STREET"), (109, "KAMRAJ ROAD"), (110, "M.G. ROAD"),
          (111, "ORION MALL"), (112, "JAYANAGAR"), (113, "CMH ROAD"), (114, "DVG ROAD")]
-# ★ NON VFL — ITS OWN BAND, NEVER INSIDE SOUTH OR EAST (Manav, 17 Dec: "grouped as NONVFL in all reports so that it
-# shows separately … and does not merge with vfl stores"). Indian Garage is named here; any LATER store lands here by
-# itself from its storemaster row: not on a layout above, PRINCIPAL is not VFL, first bill on or before the day, open.
-# The Siliguri / outstation brand counters stay under East & NE (Manav, 17 Dec 11:26: "no" to moving them).
+# ★ SOUTH'S NON VFL STORES (Manav, 17 Dec 11:52 / 12:00: "for south it goes in 2 sub sections, VFL and Non VFL, then
+# south total … the non VFL can show subsections as the brands"). They sit INSIDE South, after its VFL stores, brand
+# by brand, never on the VFL pages. Indian Garage is named here; a LATER South store joins by itself from storemaster:
+# not on a layout above, PRINCIPAL not VFL, state Karnataka, first bill from 1 Dec 2026 up to the day, open.
+# East & NE is untouched — its mall counters stay where they are (Manav, 17 Dec 11:26: "no" to moving them).
 NON_VFL = [(115, "INDIAN GARAGE")]
 
 
 def non_vfl(d: "Day") -> list[int]:
-    """The NON VFL band's codes for this day: the named ones plus any new non-VFL store storemaster knows."""
+    """South's NON VFL codes for this day: the named ones plus any new non-VFL South store storemaster knows."""
     fixed = {c for _, g in SILIGURI for c, _ in g} | {c for _, g in OUTSTATION for c, _ in g} | {c for c, _ in SOUTH}
     out = [c for c, _ in NON_VFL if c not in d.closed]
     for c, m in sorted(d.master.items()):
@@ -90,6 +91,8 @@ def non_vfl(d: "Day") -> list[int]:
             continue
         if str(m.get("PRINCIPAL", "")).strip().upper() == "VFL":
             continue
+        if str(m.get("STATE", "")).strip().upper() != "KARNATAKA":
+            continue                                               # a new East store is not South's; check() names it
         first = _date(m.get("FIRST BILL DATE"))
         if first and dt.date(2026, 12, 1) <= first <= d.date:     # new stores only — never sweep up a legacy row
             out.append(c)
@@ -455,30 +458,52 @@ def _place(d: Day, code: int) -> tuple[str, str, str]:
     return (o[0] or city).strip(), (o[1] or loc).strip(), (o[2] or brand).strip()
 
 
+def _city_block(d: Day, codes: list[int], rows: list[str], cities: set) -> float:
+    """Store rows city › location › brand, each city closing with its total. Returns the block's sale."""
+    recs = sorted((_place(d, c) + (c,) for c in codes))
+    bt = 0.0
+    for city in sorted({r[0] for r in recs}):
+        cities.add(city)
+        last_city = last_loc = None
+        ct = 0.0
+        for cty, loc, brand, c in [r for r in recs if r[0] == city]:
+            v = d.sale.get(c)
+            ct += v or 0
+            z = " class=zero" if not v else ""
+            rows.append(f"<tr{z}><td><b>{esc(cty) if cty != last_city else ''}</b></td>"
+                        f"<td>{esc(loc) if (cty, loc) != (last_city, last_loc) else ''}</td>"
+                        f"<td>{esc(brand)}</td><td class=r>{inr(v)}</td></tr>")
+            last_city, last_loc = cty, loc
+        rows.append(f"<tr class=sub><td colspan=3>{esc(city)} TOTAL</td><td class=r>{inr(ct)}</td></tr>")
+        bt += ct
+    return bt
+
+
 def img_storewise(d: Day) -> str:
     east = [c for _, g in SILIGURI for c, _ in g] + [c for _, g in OUTSTATION for c, _ in g]
     south = [c for c, _ in SOUTH]
     nv = non_vfl(d)
     rows, grand, region_tot, cities = [], 0.0, {}, set()
-    for region, codes in (("EAST & NE", east), ("SOUTH", south)) + ((("NON VFL", nv),) if nv else ()):
+    sub = lambda label, v: rows.append(f"<tr class=sub><td colspan=3>{esc(label)}</td><td class=r>{inr(v)}</td></tr>")
+    for region, codes in (("EAST & NE", east), ("SOUTH", south)):
         codes = [c for c in codes if c not in d.closed]
-        recs = sorted((_place(d, c) + (c,) for c in codes))
         rows.append(f"<tr class=band><td colspan=4>{esc(region)}</td></tr>")
-        rt = 0.0
-        for city in sorted({r[0] for r in recs}):
-            cities.add(city)
-            last_city = last_loc = None
-            ct = 0.0
-            for cty, loc, brand, c in [r for r in recs if r[0] == city]:
-                v = d.sale.get(c)
-                ct += v or 0
-                z = " class=zero" if not v else ""
-                rows.append(f"<tr{z}><td><b>{esc(cty) if cty != last_city else ''}</b></td>"
-                            f"<td>{esc(loc) if (cty, loc) != (last_city, last_loc) else ''}</td>"
-                            f"<td>{esc(brand)}</td><td class=r>{inr(v)}</td></tr>")
-                last_city, last_loc = cty, loc
-            rows.append(f"<tr class=sub><td colspan=3>{esc(city)} TOTAL</td><td class=r>{inr(ct)}</td></tr>")
-            rt += ct
+        if region == "SOUTH" and nv:
+            # ★ SOUTH IN TWO SUB-SECTIONS (Manav, 17 Dec): VFL, then NON VFL brand by brand, then SOUTH TOTAL
+            rows.append("<tr class=band><td colspan=4>VFL</td></tr>")
+            vt = _city_block(d, codes, rows, cities)
+            sub("VFL TOTAL", vt)
+            rows.append("<tr class=band><td colspan=4>NON VFL</td></tr>")
+            nt = 0.0
+            for b in sorted({_place(d, c)[2] for c in nv}):
+                part = [c for c in nv if _place(d, c)[2] == b]
+                bt = _city_block(d, part, rows, cities)
+                sub(f"{b} TOTAL", bt)
+                nt += bt
+            sub("NON VFL TOTAL", nt)
+            rt = vt + nt
+        else:
+            rt = _city_block(d, codes, rows, cities)
         rows.append(f"<tr class=tot><td colspan=3>{esc(region)} TOTAL</td><td class=r>{inr(rt)}</td></tr>")
         region_tot[region] = rt
         grand += rt
@@ -486,8 +511,7 @@ def img_storewise(d: Day) -> str:
     body = ("<table class=grid><tr><th>City</th><th>Location</th><th>Brand</th><th class=r>Sale</th></tr>"
             + "".join(rows) + "</table>")
     tiles = [("Grand total", inr(grand)), ("East & NE", inr(region_tot["EAST & NE"])),
-             ("South", inr(region_tot["SOUTH"])),
-             ("Non VFL", inr(region_tot["NON VFL"])) if nv else ("Cities", str(len(cities)))]
+             ("South", inr(region_tot["SOUTH"])), ("Cities", str(len(cities)))]
     return page("All stores · Region › City › Location", "Store Wise Sale — City & Location", d, tiles, body,
                 "Every open store in storemaster" + _missing_note(d, east + south + nv))
 
@@ -512,7 +536,8 @@ def img_summary(d: Day) -> str:
             "<tr><th>Block</th><th class=r>Sale</th><th class=r>Live / active</th><th class=r>Avg / store</th></tr>")
     zone = (f"<table>{head}<tr class=band><td colspan=4>ZONE SUMMARY</td></tr>"
             + tr("SILIGURI", sil) + tr("OUTSTATION", out) + tr("EAST ZONE TOTAL", sil + out, "sub")
-            + tr("SOUTH ZONE", south) + (tr("NON VFL", nv) if nv else "")
+            + ((tr("SOUTH · VFL", south) + tr("SOUTH · NON VFL", nv) + tr("SOUTH ZONE TOTAL", south + nv, "sub"))
+               if nv else tr("SOUTH ZONE", south))
             + tr("GRAND TOTAL", sil + out + south + nv, "tot") + "</table>")
     fmts = [(f"{r} · {f}", [c for c, _, _ in VFL[(r, f)]]) for r in ("EAST", "SOUTH") for f in ("MANYAVAR & MOHEY", "MANYAVAR")]
     vfl_all = [c for _, cs in fmts for c in cs]

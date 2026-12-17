@@ -30,7 +30,7 @@ from PIL import Image, ImageDraw
 from imaging import _fonts, _LOCK
 from portfolio_loader import (
     gd_sheet_report, brand_wise_gd_report, loc_wise_gd_report, average_report,
-    mw_data, mw_layout, _MW_STD, _MW_REG, mw_cols, mw_regs, mw_reg_grand, mw_reg_half,
+    mw_data, mw_layout, _MW_STD, _MW_REG, mw_cols, mw_regs, mw_reg_grand, mw_reg_half, NONVFL,
 )
 
 # --- palette (RGB) --------------------------------------------------------- #
@@ -985,22 +985,29 @@ def build(pf, pf_all, asof, basis_label="", vfl_df=None, on_step=None):
         # its OWN scope rather than sliced from a national figure, so a region's
         # like to like set, trajectory and concentration are its own.
         import exec_snapshot as ES
+        # ★ THE SNAPSHOT PAGES KEEP THEIR NORMAL SHAPE (Manav, 17 Dec 11:50): no Non VFL page — Indian Garage is
+        # counted inside South, like the MW sheet.
+        pf_snap = pf_all
         snaps = [(None, "Executive Snapshot")]
-        for r in ES.regions_of(pf_all):
+        for r in ES.regions_of(pf_snap):
             snaps.append((r, f"Executive Snapshot · {r}"))
         snap_pages = []
         for r, sec in snaps:
-            src = pf_all
+            src = pf_snap
             # A region the portfolio feed has no last year for (South, taken over
             # 19 Apr 2026) is built from the VFL feed instead, which keeps the
             # previous operator's history. Without it that page has no
             # trajectory, no movers and no growth at all.
-            if r and vfl_df is not None and not ES.has_prior_year(pf_all, asof, r):
+            if r and vfl_df is not None and not ES.has_prior_year(pf_snap, asof, r):
                 # ★ …but only a region the VFL feed actually holds. NON VFL is never in it (17 Dec): swapping to
                 # an empty frame printed "0 open, not filed" for a store that sold Rs 59k on its first day.
                 _v = ES.portfolio_frame_from_vfl(vfl_df, region=r)
                 if len(_v):
-                    src = _v
+                    # ★ …plus the region's NON-VFL stores from the portfolio sheet (17 Dec: Indian Garage in South),
+                    # which the VFL feed never carries — South's page must still count them.
+                    nv = pf_snap[(pf_snap["region"] == r) & ~pf_snap["is_vfl"].astype(bool)]
+                    src = pd.concat([_v, nv[[c for c in nv.columns if c in _v.columns]]], ignore_index=True) \
+                        if len(nv) else _v
             snap_pages.append((sec, ES.content(
                 ES.portfolio_metrics(src, asof, basis_label, region=r),
                 tbl_w, tbl_h)))

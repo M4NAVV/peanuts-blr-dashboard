@@ -68,7 +68,7 @@ def test_every_listed_store_is_on_a_layout_once():
     south = [c for c, _ in A.SOUTH]
     nv = [c for c, _ in A.NON_VFL]
     every = sil + out + south + nv
-    assert len(every) == len(set(every)) == 50   # + 115 Indian Garage (17 Dec), in its own NON VFL band
+    assert len(every) == len(set(every)) == 50   # + 115 Indian Garage (17 Dec), South's NON VFL sub-section
     assert 115 not in south and 115 in nv
     vfl = [c for v in A.VFL.values() for c, _, _ in v]
     assert len(vfl) == len(set(vfl)) == 20 and set(vfl) <= set(every)
@@ -82,13 +82,14 @@ def test_zip_holds_the_seven_with_whatsapp_names():
     assert z.namelist() == names and names[0] == "AFT 1 · Siliguri — mall & on road · 26-10-2026.png"
 
 
-def test_non_vfl_is_its_own_band_never_south():
+def test_south_splits_into_vfl_and_non_vfl_by_brand():
     d = A.sample()
     d.sale[115] = 59030.0
     s = _strip(A.img_summary(d))
-    assert "NON VFL" in s
+    assert "SOUTH · VFL" in s and "SOUTH · NON VFL" in s and "SOUTH ZONE TOTAL" in s
     sw = _strip(A.img_storewise(d))
-    assert "NON VFL TOTAL" in sw and "INDIAN GARAGE" in sw
+    order = [sw.index(x) for x in ("VFL TOTAL", "INDIAN GARAGE TOTAL", "NON VFL TOTAL", "SOUTH TOTAL", "GRAND TOTAL")]
+    assert order == sorted(order)
     vfl = _strip(A.img_vfl_both(d)) + _strip(A.img_vfl_region(d, "SOUTH"))
     assert "INDIAN GARAGE" not in vfl and "59,030" not in vfl
 
@@ -96,7 +97,7 @@ def test_non_vfl_is_its_own_band_never_south():
 def test_a_new_non_vfl_store_lands_in_the_band_from_storemaster():
     d = A.sample()
     d.master[116] = {"STORE NAME": "NEW BRAND", "PRINCIPAL": "XYZ", "FIRST BILL DATE": "20-10-2026", "CITY": "X",
-                     "LOCATION": "Y"}
+                     "LOCATION": "Y", "STATE": "KARNATAKA"}
     d.master[117] = {"STORE NAME": "MANYAVAR", "PRINCIPAL": "VFL", "FIRST BILL DATE": "20-10-2026"}
     d.master[2] = {"STORE NAME": "OLD", "PRINCIPAL": "ABFRL", "FIRST BILL DATE": "01-01-2017"}
     assert A.non_vfl(d) == [115]                       # 20 Oct is before the band's 1 Dec start; VFL and old rows never

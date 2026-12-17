@@ -150,8 +150,7 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
     df["location"] = df["location"].fillna(df[C_LOC].astype(str).str.title())
     df["city"] = df["city"].fillna(df[C_CITY].astype(str).str.upper())
     df["is_vfl"] = df["is_vfl"].fillna(df["brand"].isin(_VFL_BRANDS)).astype(bool)
-    # An unknown VFL store is presumed East & NE (as before); an unknown non-VFL one is a new brand store → NON VFL.
-    df["region"] = df["region"].fillna(df["is_vfl"].map({True: "East & NE", False: NONVFL}))
+    df["region"] = df["region"].fillna("East & NE")
 
     # Takeover anchor: drop pre-ownership sales (harmless where data starts later).
     keep = df["takeover_date"].isna() | (df["date"] >= df["takeover_date"])
@@ -1258,10 +1257,12 @@ def mw_data(df: pd.DataFrame, asof=None, vfl_df=None) -> dict:
             if live and fy == cur_fy:  # region split, live
                 ene = [float(monthly.loc[p, "East & NE"]) if p in monthly.index else 0.0 for p in pers]
                 sth = [float(monthly.loc[p, "South"]) if p in monthly.index else 0.0 for p in pers]
-                # ★ NON VFL, its own column when it has sold anything this year (Manav, 17 Dec) — never inside South
-                nv = ([float(monthly.loc[p, NONVFL]) if p in monthly.index else 0.0 for p in pers]
-                      if NONVFL in monthly.columns else [0.0] * 12)
-                has_nv = sum(nv) > 0
+                # ★ THE MW SHEET KEEPS ITS NORMAL LAYOUT (Manav, 17 Dec 11:50: "the MW doesnt need to be this way").
+                # Non VFL has its own band everywhere else; HERE it is counted inside South, as before. `has_nv` stays
+                # False so the grid never grows the extra columns; the helpers below still support them if he asks.
+                if NONVFL in monthly.columns:
+                    sth = [a + (float(monthly.loc[p, NONVFL]) if p in monthly.index else 0.0) for a, p in zip(sth, pers)]
+                nv, has_nv = [0.0] * 12, False
                 tot = [e + s + n for e, s, n in zip(ene, sth, nv)]
                 g_tot, g_ene, g_sth, g_nv = sum(tot), sum(ene), sum(sth), sum(nv)
                 months = [{

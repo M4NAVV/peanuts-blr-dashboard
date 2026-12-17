@@ -1423,6 +1423,7 @@ def south_night_sms(pf_df, region=None, targets=None, day=None,
     loc = dict(zip(south["code"], south["location"]))
     region_of = dict(zip(south["code"], south["region"]))
     brand_of = dict(zip(south["code"], south.get("brand", pd.Series(dtype=str))))
+    vfl_of = dict(zip(south["code"], south["is_vfl"].astype(bool))) if "is_vfl" in south.columns else {}
     city_of = dict(zip(south["code"], south["city"]))
     fy = day.year if day.month >= 4 else day.year - 1
     fy_start = pd.Timestamp(fy, 4, 1)
@@ -1529,6 +1530,7 @@ def south_night_sms(pf_df, region=None, targets=None, day=None,
         rows.append({
             "code": c, "name": str(loc.get(c, c)).upper(),
             "brand": str(brand_of.get(c, "") or "").upper(),
+            "vfl": bool(vfl_of.get(c, True)),
             "region": str(region_of.get(c, "") or ""),
             "city": _cluster(c),
             "mtd_target": tgt.get("mtd"), "mtd": m_ach,
@@ -1725,6 +1727,28 @@ def _by_city(rows):
     return out
 
 
+def _by_section(rows):
+    """A region's rows, split VFL / NON VFL when it holds both (Manav, 17 Dec: "for south it goes in 2 sub sections,
+    VFL and Non VFL, then south total … the non VFL can show subsections as the brands"). VFL stores city by city
+    with a VFL TOTAL; then each non-VFL brand with its own total; then NON VFL TOTAL. The region total follows as
+    before. A region of one kind (East & NE today, whose counters stay as they are) is unchanged."""
+    vfl = [r for r in rows if r.get("vfl", True)]
+    nv = [r for r in rows if not r.get("vfl", True)]
+    # East & NE stays exactly as it was — its mall counters are not split out (Manav, 17 Dec 11:26: "no").
+    if not vfl or not nv or any(r.get("region") == "East & NE" for r in rows):
+        return _by_city(rows)
+
+    def tot(part, name):
+        return {**_sms_totals(part), "_kpi": _kpi_agg(part), "name": name, "city": "", "brand": ""}
+
+    out = _by_city(vfl) + [("subtotal", tot(vfl, "VFL TOTAL"))]
+    for b in sorted({r.get("brand", "") for r in nv}, key=lambda b: -sum(r["system"] or 0 for r in nv if r.get("brand", "") == b)):
+        part = [r for r in nv if r.get("brand", "") == b]
+        out += _by_city(part) + [("subtotal", tot(part, f"{b or 'OTHER'} TOTAL"))]
+    out.append(("subtotal", tot(nv, "NON VFL TOTAL")))
+    return out
+
+
 # The regions stay apart (Manav, 14 Aug): "north and east will be a separate
 # table and south will be a separate table". East & NE leads because it is the
 # larger half; each region carries its own grand total, and there is no combined
@@ -1821,7 +1845,7 @@ def render_night_sms(sheet, by="store") -> Image.Image:
         whole table before any of it is drawn."""
         grid = []
         for n, rs in by_region.items():
-            for kind, r in _by_city(rs):
+            for kind, r in _by_section(rs):
                 fill = (HDR_BG if kind == "subtotal"
                         else LOC_BG if kind == "loctotal" else None)
                 grid.append((_cells(line(r, kind), aligns, fill,
@@ -1848,7 +1872,7 @@ def render_night_sms(sheet, by="store") -> Image.Image:
 
         kg = []
         for n, rs in by_region.items():
-            for kind, r in _by_city(rs):
+            for kind, r in _by_section(rs):
                 fill = (HDR_BG if kind == "subtotal"
                         else LOC_BG if kind == "loctotal" else None)
                 head = ([(r["name"], 3)] if kind == "subtotal"

@@ -119,7 +119,7 @@ def data(pf: pd.DataFrame, df: pd.DataFrame | None = None, asof=None) -> dict:
         t = tg.get(c, {}).get("mtd")
         m = float(mtd.get(c, 0.0))
         rows.append(dict(
-            code=c, name=f"{str(s['name']).title()} · {str(s['loc']).title()}", city=str(s["city"]).title(), region=s["region"], vfl=bool(s["vfl"]),
+            code=c, brand=str(s["name"]).upper(), name=f"{str(s['name']).title()} · {str(s['loc']).title()}", city=str(s["city"]).title(), region=s["region"], vfl=bool(s["vfl"]),
             sale=sale, ly=float(lyd[c]) if c in lyd.index and lyd[c] > 0 else None, wk=float(wk[c]) if c in wk.index else None,
             bills=float(d["BILL"]) if d is not None and pd.notna(d["BILL"]) else None,
             qty=float(d["QTY"]) if d is not None and pd.notna(d["QTY"]) else None,
@@ -303,24 +303,45 @@ def page(D: dict) -> str:
            + "".join(regrow(r) for r in R) + regrow(T, "grand") + "</table>")
 
     # every store: region › city › store
-    srows = ""
-    for g in PL.REGION_ORDER:
-        rs = [r for r in D["rows"] if r["region"] == g]
-        srows += f"<tr class=band><td colspan=8>{esc(g.upper())}</td></tr>"
+    def tot_row(label, cs):
+        return (f"<tr class=sub><td colspan=2>{esc(label)}</td><td class=r>{inr(sum(r['sale'] or 0 for r in cs))}</td><td></td><td></td>"
+                f"<td class=r>{inr(sum(r['mtd'] for r in cs))}</td><td></td><td></td></tr>")
+
+    def city_rows(rs):
+        out = ""
         for city in sorted({r["city"] for r in rs}):
             cs = sorted([r for r in rs if r["city"] == city], key=lambda r: -(r["mtd"] or 0))
             for r in cs:
                 vs = gd(r["sale"], r["wk"])
                 da = r["sale"] / r["dt"] * 100 if (r["dt"] and r["sale"] is not None) else None
                 zero = " zero" if not r["sale"] else ""
-                srows += (f"<tr class='{zero}'><td>{esc(r['name'])} <span class=s>{r['code']}</span></td><td class=s>{esc(city)}</td>"
-                          f"<td class=r>{inr(r['sale']) if r['sale'] is not None else '—'}</td><td class='r {tone(vs)}'>{pct(vs, 0)}</td>"
-                          f"<td class='r {pace_tone(da, 100)}'>{pct(da, 0, False)}</td><td class=r>{inr(r['mtd'])}</td>"
-                          f"<td class='r'><span class='pill {pace_tone(r['ach'], pace)}'>{pct(r['ach'], 0, False)}</span></td>"
-                          f"<td class=r>{inr(r['need']) if r['need'] else ('done' if r['target'] else '—')}</td></tr>")
+                out += (f"<tr class='{zero}'><td>{esc(r['name'])} <span class=s>{r['code']}</span></td><td class=s>{esc(city)}</td>"
+                        f"<td class=r>{inr(r['sale']) if r['sale'] is not None else '—'}</td><td class='r {tone(vs)}'>{pct(vs, 0)}</td>"
+                        f"<td class='r {pace_tone(da, 100)}'>{pct(da, 0, False)}</td><td class=r>{inr(r['mtd'])}</td>"
+                        f"<td class='r'><span class='pill {pace_tone(r['ach'], pace)}'>{pct(r['ach'], 0, False)}</span></td>"
+                        f"<td class=r>{inr(r['need']) if r['need'] else ('done' if r['target'] else '—')}</td></tr>")
             if len(cs) > 1:
-                srows += (f"<tr class=sub><td colspan=2>{esc(city)} total</td><td class=r>{inr(sum(r['sale'] or 0 for r in cs))}</td><td></td><td></td>"
-                          f"<td class=r>{inr(sum(r['mtd'] for r in cs))}</td><td></td><td></td></tr>")
+                out += tot_row(f"{city} total", cs)
+        return out
+
+    srows = ""
+    for g in PL.REGION_ORDER:
+        rs = [r for r in D["rows"] if r["region"] == g]
+        if not rs:
+            continue
+        srows += f"<tr class=band><td colspan=8>{esc(g.upper())}</td></tr>"
+        vfl = [r for r in rs if r.get("vfl", True)]
+        nv = [r for r in rs if not r.get("vfl", True)]
+        if g == "East & NE" or not vfl or not nv:      # East & NE stays as it is (Manav, 17 Dec 11:26)
+            srows += city_rows(rs)
+            continue
+        # ★ SOUTH IN TWO SUB-SECTIONS (Manav, 17 Dec): VFL, then NON VFL brand by brand, then the region total
+        srows += "<tr class=band><td colspan=8>VFL</td></tr>" + city_rows(vfl) + tot_row("VFL total", vfl)
+        srows += "<tr class=band><td colspan=8>NON VFL</td></tr>"
+        for b in sorted({str(r.get("brand", "")) for r in nv}):
+            part = [r for r in nv if str(r.get("brand", "")) == b]
+            srows += city_rows(part) + tot_row(f"{b.title()} total", part)
+        srows += tot_row("Non VFL total", nv) + tot_row(f"{g} total", rs)
     stores = (f"<table class=wide><tr><th>Store</th><th>City</th><th class=r>Yesterday</th><th class=r>vs 7 days</th><th class=r>Day target</th>"
               f"<th class=r>Month to date</th><th class=r>Achieved</th><th class=r>Needed / day</th></tr>{srows}</table>")
 
