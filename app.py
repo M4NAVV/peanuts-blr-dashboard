@@ -1401,8 +1401,11 @@ def render_portfolio():
         # Block 2 — region summary
         _tot = rep.loc[[t in ("block", "grand") for t in rtypes]].copy()
         _tot["Region"] = _tot["Region"].str.replace(" Total", "", regex=False)
-        _sum_cols = ["Sum of MTD_TY", "Sum of PROJECTED MTD", "Sum of MONTH SALE LY",
-                     "Sum of YTD_TY", "Sum of PROJECTED YTD", "Sum of LY FULL SALES"]
+        # ★ 17 Dec 2026: the year-end view (on by default since 11 Sep, 0c2d499) renames PROJECTED YTD — ask
+        # yearend for the column names the report actually carries, or the page crashes (KeyError).
+        import yearend as _YE
+        _sum_cols = _YE.swap_cols(["Sum of MTD_TY", "Sum of PROJECTED MTD", "Sum of MONTH SALE LY",
+                                   "Sum of YTD_TY", "Sum of PROJECTED YTD", "Sum of LY FULL SALES"])
         st.markdown("##### Region summary")
         st.markdown(styled_report_html(_tot[["Region"] + _sum_cols],
                                        money_cols=_sum_cols), unsafe_allow_html=True)
@@ -1415,6 +1418,7 @@ def render_portfolio():
         _money = ["Sum of YTD_LY", "Sum of YTD_TY", "Sum of MTD_LY", "Sum of MTD_TY",
                   "Sum of DAY SALE FIGURE", "Sum of MONTH SALE LY",
                   "Sum of PROJECTED MTD", "Sum of LY FULL SALES", "Sum of PROJECTED YTD"]
+        _money = _YE.swap_cols(_money)
         _pct = ["Sum of GD_YTD_%", "Sum of GD_MTD_%"]
         st.markdown(
             styled_report_html(disp, money_cols=_money, pct_cols=_pct,
