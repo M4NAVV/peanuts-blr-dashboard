@@ -36,17 +36,17 @@ def card_dead(dead, coverage, asof):
     stores = [(c["store_code"], c["store"], c["region"]) for c in coverage]
     have = {k for k, c in cov.items() if c["with_dates"]}
 
-    # a store that sends no arrival dates shows its stock and "–"; totals add only the stores that do, so every
-    # figure in a total row covers the same stores (law 9) — its stock is kept apart as "stock_nd"
+    # a store that sends no arrival dates shows "–" in EVERY column, its stock too, so each column adds up to its total
+    # and every figure covers the same stores (law 9; his 17 Dec review of #13: the stock column did not add up)
     def fig(code):
         c = cov[code]
         if code not in have:
-            return {"has": 0, "stock_nd": _f(c["pcs"])}
+            return {"has": 0}
         return {**by.get(code, {}), "has": 1, "stock": _f(c["pcs"]), "sval": _f(c["value"])}
 
     def vals(f, name):
         if not f.get("has"):
-            return [name, SR._z(f.get("stock_nd")), D, D, D, D, D], set()
+            return [name, D, D, D, D, D, D], set()
         return ([name, SR._z(f.get("stock")), SR._m(f.get("sval")), SR._z(f.get("pcs")), SR._m(f.get("val")),
                  _pct(f.get("pcs", 0), f.get("stock", 0)), _pct(f.get("val", 0), f.get("sval", 0))], set())
 
@@ -60,8 +60,8 @@ def card_dead(dead, coverage, asof):
                    HC.grid(cols, rows, dense=True),
                    f"Dead = an item (design · colour · size) with no sale of it at that store in the {DEAD_DAYS}+ days since "
                    f"it arrived there (the till's own last-received and last-sold dates) · value at MRP · VFL stores only · "
-                   f"carry bags left out · '–' = the store does not send arrival dates yet ({n} of {len(stores)} do, so "
-                   f"totals cover those stores only) · stock that came with the 19 Apr 2026 takeover shows that date as its "
+                   f"carry bags left out · '–' = the store does not send arrival dates yet, so none of its "
+                   f"figures are shown ({n} of {len(stores)} do; every figure covers those stores only) · stock that came with the 19 Apr 2026 takeover shows that date as its "
                    f"arrival, so its real age is older · a customer return also counts as activity on the till", SR.WIDTH)
 
 
