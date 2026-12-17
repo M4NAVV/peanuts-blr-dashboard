@@ -24,8 +24,8 @@ import pandas as pd
 PIECE_HEAD = "PIECE (DESIGN · COLOUR · SIZE)"
 
 
-def load():
-    """The newest stock_tasks_<day>.json, or an Exception saying why it could not be read (the page says so)."""
+def load(prefix="stock_tasks_"):
+    """The newest <prefix><day>.json (default stock_tasks_; VFL 15 reads vfl15_stock_), or an Exception saying why it could not be read (the page says so)."""
     try:
         from google.oauth2 import service_account
         from googleapiclient.discovery import build
@@ -40,7 +40,7 @@ def load():
                            **kw).execute()["files"]
         if not f:
             return RuntimeError("the 'Data platform checks' folder was not found")
-        g = s.files().list(q=f"'{f[0]['id']}' in parents and name contains 'stock_tasks_' and trashed=false",
+        g = s.files().list(q=f"'{f[0]['id']}' in parents and name contains '{prefix}' and trashed=false",
                            fields="files(id,name)", orderBy="name desc", pageSize=5, **kw).execute()["files"]
         if not g:
             return RuntimeError("no stock actions file yet")

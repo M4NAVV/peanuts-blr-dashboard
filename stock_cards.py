@@ -168,3 +168,14 @@ def build_pdf(data, asof, basis_label: str = "") -> tuple[str, bytes]:
     import house_card as HC
     ims = [_a4(i) for i in HC.images(build_cards(data, asof), WIDTH)]
     return (f"VFL DEAD STOCK AND TRANSFERS {asof:%d %b %Y}.pdf".upper(), HC.images_pdf(ims))
+
+
+def build_from_drive(basis_label: str = "") -> tuple[str, bytes]:
+    """The morning pack's VFL 15: the newest vfl15_stock_<day>.json (peanuts-data stock_actions.export_vfl15, written
+    after each night's stock lists) → (file name, PDF). Raises when the file cannot be read — the pack says so."""
+    import datetime as dt
+    import stock_actions_pages as SAP
+    data = SAP.load("vfl15_stock_")
+    if isinstance(data, Exception):
+        raise RuntimeError(f"VFL 15: stock file not read: {data}")
+    return build_pdf(data, dt.date.fromisoformat(data["day"]), basis_label)
