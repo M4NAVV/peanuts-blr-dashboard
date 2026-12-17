@@ -54,6 +54,7 @@ CATALOGUE = {
     "basket": ("VFL 12", "Basket and single bills"),     # 9 Dec 2026 BASKET EAST/…; 10 Dec 2026 (Manav) numbered: VFL 12 EAST / SOUTH / OVERALL
     "loyalty": ("VFL 13", "Loyalty"),                     # 11 Dec 2026 loyalty_report.py (Manav: "regular. part of the VFL pack")
     "flows": ("VFL 14", "Online orders, transfers & stock out"),   # 11 Dec 2026 store_flows_report.py — the back-office report
+    "dead_stock": ("VFL 15", "Dead stock + transfers"),     # 17 Dec 2026: approval #13
     "stores_east": ("EAST", "Store sheet"),
     "stores_south": ("SOUTH", "Store sheet"),
 }
