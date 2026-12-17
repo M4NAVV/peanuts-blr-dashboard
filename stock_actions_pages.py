@@ -93,12 +93,6 @@ def sections(st, names):
                     "store · pack them, then mark them packed in the POS",
                     [("when", "text", "WHEN"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
                      ("req", "text", "REQUEST"), ("why", "text", "WHY"), ("n", "int", "PCS")], rows))
-    if k[2]:
-        rows = [{"when": _when(t["facts"].get("late")), "piece": _piece(t["facts"]), "bar": t.get("barcode") or "",
-                 "req": t.get("request_no") or "", "to": _short(t.get("to_name")), "n": float(t["pcs"])} for t in k[2]]
-        out.append(("B · VFL transfers", "VFL's requests to send these pieces to another store — still in the store",
-                    [("when", "text", "WHEN"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
-                     ("req", "text", "REQUEST"), ("to", "text", "SEND TO"), ("n", "int", "PCS")], rows))
     if k[3]:
         k3 = sorted(k[3], key=lambda t: (str(t.get("to_name") or ""), -float(t["facts"].get("b_sold") or 0)))
         rows = [{"to": t.get("to_name") or names.get(str(t.get("to_store")), t.get("to_store")), "piece": _piece(t["facts"]),
@@ -109,6 +103,12 @@ def sections(st, names):
                     "transfer in the POS and send",
                     [("to", "text", "SEND TO"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
                      ("days", "int", "DAYS UNSOLD HERE"), ("sold", "int", "DESIGN SOLD THERE (30 DAYS)"), ("n", "int", "PCS")], rows))
+    if k[2]:
+        rows = [{"when": _when(t["facts"].get("late")), "piece": _piece(t["facts"]), "bar": t.get("barcode") or "",
+                 "req": t.get("request_no") or "", "to": _short(t.get("to_name")), "n": float(t["pcs"])} for t in k[2]]
+        out.append(("B · VFL transfers", "VFL's requests to send these pieces to another store — still in the store",
+                    [("when", "text", "WHEN"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
+                     ("req", "text", "REQUEST"), ("to", "text", "SEND TO"), ("n", "int", "PCS")], rows))
     inc = st.get("incoming") or []
     if inc:
         rows = [{"from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]), "n": float(t["pcs"])}
@@ -116,13 +116,7 @@ def sections(st, names):
         out.append(("D · Coming to you", "our other stores have been asked to send you these (your customers bought "
                     "this design) — check them in when they arrive",
                     [("from", "text", "FROM"), ("piece", "text", PIECE_HEAD), ("n", "int", "PCS")], rows))
-    if st.get("push"):
-        rows = [{"piece": _piece(t["facts"]), "bar": t.get("barcode") or "", "days": int(t["facts"].get("days") or 0),
-                 "n": float(t["pcs"])} for t in st["push"]]
-        out.append(("E · Push on the floor", "not sold here since it arrived and no other store of ours in the city "
-                    "is a better home — put these out and sell them",
-                    [("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"), ("days", "int", "DAYS SINCE ARRIVAL"),
-                     ("n", "int", "PCS")], rows))
+    # E · push on the floor: off for now (Manav 17 Dec 09:12 — not in his order for the 50)
     return out
 
 
@@ -152,8 +146,8 @@ def pages(rec, code, store, names=None, font_px: int = 30):
     asof = pd.Timestamp(st.get("as_of") or rec.get("day"))
     open_ = st.get("open") or {}
     today = sum(float(t["pcs"]) for t in st.get("batch") or [])
-    sub = (f"stock as of the {asof:%d %b} close · today's batch {int(today):,} pcs · open in all: "
-           + " · ".join(f"{k} {int(v):,}" for k, v in open_.items() if k != "push on the floor" and v) )
+    sub = (f"stock as of the {asof:%d %b} close · today's list {int(today):,} pcs · open: "
+           + " · ".join(f"{k} {int(open_.get(k, 0)):,}" for k in ("return to VFL", "our transfer", "VFL transfer")))
     secs = sections(st, names)
     if not secs:
         return []
@@ -191,4 +185,17 @@ def pages(rec, code, store, names=None, font_px: int = 30):
             used += b.height + 30
             i += n
     flush()
+    # ★ 17 Dec 2026 (Manav 09:12): the 50 fills in his order, and the page says so
+    bt = collections.Counter()
+    for t in st.get("batch") or []:
+        bt[t["kind"]] += float(t["pcs"])
+    parts = " · ".join(f"{lab} {int(bt[k]):,}" for k, lab in ((1, "A returns to VFL"), (3, "C to our stores"), (2, "B VFL transfers")) if bt[k])
+    waiting = int(sum(v for k, v in open_.items() if k != "push on the floor") - sum(bt.values()))
+    how = A4._caption(W, "Your 50 a day, in this order: 1 VFL returns · 2 moves to our stores · 3 VFL transfers",
+                      f"Today {int(sum(bt.values())):,} pcs: {parts or 'nothing'}. When your VFL returns are all sent, the rest of the 50 "
+                      "goes to moves to our stores, then VFL transfers. Each night's stock list closes every piece that has left the "
+                      f"store, with no ticking; a piece not sent stays on your list. Waiting after today: {max(waiting, 0):,} pcs. "
+                      "The push-on-the-floor list is off for now.")
+    if pages_:
+        pages_[0] = [how] + pages_[0]
     return [page(k + 1, len(pages_), bl, sub) for k, bl in enumerate(pages_)]
