@@ -1729,7 +1729,7 @@ def _by_city(rows):
 # table and south will be a separate table". East & NE leads because it is the
 # larger half; each region carries its own grand total, and there is no combined
 # row — the point of splitting them is that they are not added up here.
-_REGION_ORDER = ("East & NE", "South")
+_REGION_ORDER = ("East & NE", "South", "Non VFL")
 
 
 def _regions_in(rows):
@@ -2031,7 +2031,7 @@ def _tva_ly(pf_df, asof, start_of, fy_start, vfl_df=None) -> dict:
             d[f"{key}_ty_l2l"] = float(ty.get(code, 0.0))
             d[f"{key}_ly"] = float(ly.get(code, 0.0))
 
-    east = pf_df[pf_df["region"] != "South"]
+    east = pf_df[pf_df["region"] == "East & NE"]
     if not east.empty:
         b = ES.l2l_bounds(east, "code", "sales", PL.closed_map(), asof, opened=PL.opened_map(east, asof))
         for kind, key in (("MTD", "mtd"), ("YTD", "ytd")):

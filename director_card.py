@@ -149,7 +149,8 @@ def data(pf: pd.DataFrame, df: pd.DataFrame | None = None, asof=None) -> dict:
                     need=max(0.0, (mt - mm) / days_left) if (mt and days_left) else None,
                     proj=(mm / days_done * dim) if mt else None)
 
-    regions = [roll([r for r in rows if r["region"] == g], g) for g in ("East & NE", "South")]
+    regions = [roll([r for r in rows if r["region"] == g], g) for g in PL.REGION_ORDER
+               if g != PL.NONVFL or any(r["region"] == g for r in rows)]
     total = roll(rows, "OVERALL")
     ex = {None: ES.portfolio_metrics(pf, asof)}
 
@@ -170,7 +171,7 @@ def data(pf: pd.DataFrame, df: pd.DataFrame | None = None, asof=None) -> dict:
         r["ltl"] = gd(*day[g]) if g in day else None
         r["ltl_m"] = gd(*pairs[g]["MTD"]) if g in pairs else None
         r["ltl_y"] = gd(*pairs[g]["YTD"]) if g in pairs else None
-    have = [g for g in ("East & NE", "South") if g in pairs]
+    have = [g for g in PL.REGION_ORDER if g in pairs]
     add = lambda k: (sum(pairs[g][k][0] for g in have), sum(pairs[g][k][1] for g in have))
     total["ltl"] = gd(sum(day[g][0] for g in day), sum(day[g][1] for g in day))
     total["ltl_m"] = gd(*add("MTD")) if len(have) == 2 else None
@@ -303,7 +304,7 @@ def page(D: dict) -> str:
 
     # every store: region › city › store
     srows = ""
-    for g in ("East & NE", "South"):
+    for g in PL.REGION_ORDER:
         rs = [r for r in D["rows"] if r["region"] == g]
         srows += f"<tr class=band><td colspan=8>{esc(g.upper())}</td></tr>"
         for city in sorted({r["city"] for r in rs}):

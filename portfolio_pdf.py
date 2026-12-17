@@ -30,7 +30,7 @@ from PIL import Image, ImageDraw
 from imaging import _fonts, _LOCK
 from portfolio_loader import (
     gd_sheet_report, brand_wise_gd_report, loc_wise_gd_report, average_report,
-    mw_data, mw_layout, _MW_STD, _MW_REG,
+    mw_data, mw_layout, _MW_STD, _MW_REG, mw_cols, mw_regs, mw_reg_grand, mw_reg_half,
 )
 
 # --- palette (RGB) --------------------------------------------------------- #
@@ -507,7 +507,7 @@ def _mw_image(mw, *, blocks=None, font_px=28, header_px=25, gap=None,
         return _fmt_in(v, 0) if typ == "m" else f"{float(v):,.2f}%"
 
     def cols_for(fy):
-        return _MW_REG if mw[fy]["type"] == "region" else _MW_STD
+        return mw_cols(mw[fy])
 
     asc, desc = reg.getmetrics()
     row_h = asc + desc + 2 * PAD_Y
@@ -521,9 +521,7 @@ def _mw_image(mw, *, blocks=None, font_px=28, header_px=25, gap=None,
             hdr, keys = cols_for(fy)
             months = mw[fy]["months"]
             grand = mw[fy]["grand"]
-            gvals = ([("GRAND TOTAL", "t"), (grand["total"], "m"), (grand["ene"], "m"),
-                      (grand["south"], "m"), ("", "p"), ("", "p"), ("", "p"),
-                      (grand["ene_contrib"], "p"), (grand["south_contrib"], "p")]
+            gvals = (mw_reg_grand(mw[fy])
                      if mw[fy]["type"] == "region" else
                      [("GRAND TOTAL", "t"), (grand["total"], "m"),
                       (grand["prpl"], "m"), (grand["mripl"], "m"), ("", "p")])
@@ -543,12 +541,7 @@ def _mw_image(mw, *, blocks=None, font_px=28, header_px=25, gap=None,
                 lbl = nm if live in (0, hi - lo) else f"{nm}  ({live}/{hi - lo} mth)"
                 pc = lambda a, b: (a / b * 100) if b else 0.0
                 if mw[fy]["type"] == "region":
-                    ene = sum(x.get("ene") or 0 for x in seg)
-                    sth = sum(x.get("south") or 0 for x in seg)
-                    hv = [(lbl, "t"), (tot, "m"), (ene, "m"), (sth, "m"),
-                          (pc(tot, grand["total"]), "p"),
-                          (pc(ene, grand["ene"]), "p"), (pc(sth, grand["south"]), "p"),
-                          (pc(ene, tot), "p"), (pc(sth, tot), "p")]
+                    hv = mw_reg_half(lbl, seg, grand, mw_regs(mw[fy]))
                 else:
                     hv = [(lbl, "t"), (tot, "m"),
                           (sum(x.get("prpl") or 0 for x in seg), "m"),
@@ -575,12 +568,7 @@ def _mw_image(mw, *, blocks=None, font_px=28, header_px=25, gap=None,
                     seg = prior["months"][lo:hi]
                     tot = sum(x["total"] for x in seg)
                     if mw[fy]["type"] == "region":
-                        ene = sum(x["ene"] for x in seg)
-                        sth = sum(x["south"] for x in seg)
-                        pv = [(f"{nm}  {prior['label']}", "t"), (tot, "m"), (ene, "m"),
-                              (sth, "m"), (pc(tot, pg["total"]), "p"),
-                              (pc(ene, pg["ene"]), "p"), (pc(sth, pg["south"]), "p"),
-                              (pc(ene, tot), "p"), (pc(sth, tot), "p")]
+                        pv = mw_reg_half(f"{nm}  {prior['label']}", seg, pg, mw_regs(mw[fy]))
                     else:
                         pv = [(f"{nm}  {prior['label']}", "t"), (tot, "m"),
                               ("—", "t"), ("—", "t"), (pc(tot, pg["total"]), "p")]
@@ -1008,7 +996,11 @@ def build(pf, pf_all, asof, basis_label="", vfl_df=None, on_step=None):
             # previous operator's history. Without it that page has no
             # trajectory, no movers and no growth at all.
             if r and vfl_df is not None and not ES.has_prior_year(pf_all, asof, r):
-                src = ES.portfolio_frame_from_vfl(vfl_df, region=r)
+                # ★ …but only a region the VFL feed actually holds. NON VFL is never in it (17 Dec): swapping to
+                # an empty frame printed "0 open, not filed" for a store that sold Rs 59k on its first day.
+                _v = ES.portfolio_frame_from_vfl(vfl_df, region=r)
+                if len(_v):
+                    src = _v
             snap_pages.append((sec, ES.content(
                 ES.portfolio_metrics(src, asof, basis_label, region=r),
                 tbl_w, tbl_h)))

@@ -846,7 +846,7 @@ def regions_phrase(frame):
     goes wrong silently. Derived instead — so both feeds, and any future
     region, describe themselves. See [[feedback-silent-failure-must-speak]].
     """
-    order = ["East & NE", "South"]
+    order = ["East & NE", "South", "Non VFL"]
     seen = [r for r in order if r in set(frame.get("region", []))]
     seen += sorted(set(str(r) for r in frame.get("region", []))
                    - set(order) - {"nan", ""})

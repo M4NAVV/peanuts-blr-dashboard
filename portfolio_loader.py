@@ -44,7 +44,13 @@ _BRAND_FIX = {"VANHEUSEN": "VAN HEUSEN"}
 _VFL_BRANDS = {"MANYAVAR", "MANYAVAR & MOHEY"}
 
 # Region display order, shared with the VFL report for a consistent look.
-REGION_ORDER = ["East & NE", "South"]
+# ★ NON VFL IS ITS OWN BAND (Manav, 17 Dec: "the new store (AECS) needs to be grouped as NONVFL in all reports so
+# that it shows separately … and does not merge with vfl stores"). It is a reporting group like a region: its rows
+# sit after East & NE and South, with their own total, and only OVERALL adds them in. A store joins it by
+# `region = Non VFL` in portfolio_store_master.csv — or, if the master has never heard of it, by not being a VFL brand.
+# The Siliguri / outstation non-VFL counters stay under East & NE until he says otherwise.
+NONVFL = "Non VFL"
+REGION_ORDER = ["East & NE", "South", NONVFL]
 
 # Columns of the region x store report (portfolio flavour: multi-brand, so it
 # carries BRAND and CITY that the VFL report doesn't need).
@@ -143,8 +149,9 @@ def clean(raw: pd.DataFrame) -> pd.DataFrame:
         df[C_NAME].astype(str).str.upper().str.strip().replace(_BRAND_FIX))
     df["location"] = df["location"].fillna(df[C_LOC].astype(str).str.title())
     df["city"] = df["city"].fillna(df[C_CITY].astype(str).str.upper())
-    df["region"] = df["region"].fillna("East & NE")
     df["is_vfl"] = df["is_vfl"].fillna(df["brand"].isin(_VFL_BRANDS)).astype(bool)
+    # An unknown VFL store is presumed East & NE (as before); an unknown non-VFL one is a new brand store → NON VFL.
+    df["region"] = df["region"].fillna(df["is_vfl"].map({True: "East & NE", False: NONVFL}))
 
     # Takeover anchor: drop pre-ownership sales (harmless where data starts later).
     keep = df["takeover_date"].isna() | (df["date"] >= df["takeover_date"])
@@ -1251,13 +1258,18 @@ def mw_data(df: pd.DataFrame, asof=None, vfl_df=None) -> dict:
             if live and fy == cur_fy:  # region split, live
                 ene = [float(monthly.loc[p, "East & NE"]) if p in monthly.index else 0.0 for p in pers]
                 sth = [float(monthly.loc[p, "South"]) if p in monthly.index else 0.0 for p in pers]
-                tot = [e + s for e, s in zip(ene, sth)]
-                g_tot, g_ene, g_sth = sum(tot), sum(ene), sum(sth)
+                # ★ NON VFL, its own column when it has sold anything this year (Manav, 17 Dec) — never inside South
+                nv = ([float(monthly.loc[p, NONVFL]) if p in monthly.index else 0.0 for p in pers]
+                      if NONVFL in monthly.columns else [0.0] * 12)
+                has_nv = sum(nv) > 0
+                tot = [e + s + n for e, s, n in zip(ene, sth, nv)]
+                g_tot, g_ene, g_sth, g_nv = sum(tot), sum(ene), sum(sth), sum(nv)
                 months = [{
                     "month": labels[i], "total": tot[i], "ene": ene[i], "south": sth[i],
                     "cont": _pct(tot[i], g_tot),
                     "ene_contrib": _pct(ene[i], g_ene), "south_contrib": _pct(sth[i], g_sth),
                     "ene_pct": _pct(ene[i], tot[i]), "south_pct": _pct(sth[i], tot[i]),
+                    **({"nv": nv[i], "nv_contrib": _pct(nv[i], g_nv), "nv_pct": _pct(nv[i], tot[i])} if has_nv else {}),
                 } for i in range(12)]
                 # ★ THE VFL SLICE ON THE CURRENT BLOCK. Manav, 28 Aug: last
                 # year's halves come off and the Manyavar/Mohey half-year goes
@@ -1270,7 +1282,8 @@ def mw_data(df: pd.DataFrame, asof=None, vfl_df=None) -> dict:
                 out[fy] = {"type": "region", "months": months, "vfl": vfl,
                            "grand": {"total": g_tot, "ene": g_ene, "south": g_sth,
                                      "ene_contrib": _pct(g_ene, g_tot),
-                                     "south_contrib": _pct(g_sth, g_tot)}}
+                                     "south_contrib": _pct(g_sth, g_tot),
+                                     **({"nv": g_nv, "nv_contrib": _pct(g_nv, g_tot)} if has_nv else {})}}
             elif live:             # std split (all PRPL), live
                 tot = [float(monthly.loc[p].sum()) if p in monthly.index else 0.0 for p in pers]
                 g = sum(tot)
@@ -1363,6 +1376,47 @@ _MW_REG = (["MONTH", "TOTAL SALE", "East and NE", "South", "MONTHLY CONT  (%)",
             "Percent of Sales\nRegion East and NE", "Percent of Sales\nRegion South"],
            [("month", "t"), ("total", "m"), ("ene", "m"), ("south", "m"), ("cont", "p"),
             ("ene_contrib", "p"), ("south_contrib", "p"), ("ene_pct", "p"), ("south_pct", "p")])
+_MW_REGS = (("ene", "East and NE"), ("south", "South"), ("nv", "Non VFL"))
+
+
+def mw_regs(block: dict) -> list:
+    """The region keys a region-type MW block carries: East and NE + South, and Non VFL once it has sold."""
+    return [k for k, _ in _MW_REGS if k in block["grand"]]
+
+
+def mw_cols(block: dict):
+    """(headers, keys) for one FY block — the region layout grows a Non VFL set only when the block has one."""
+    if block["type"] != "region":
+        return _MW_STD
+    regs = mw_regs(block)
+    if regs == ["ene", "south"]:
+        return _MW_REG
+    name = dict(_MW_REGS)
+    hdr = (["MONTH", "TOTAL SALE"] + [name[r] for r in regs] + ["MONTHLY CONT  (%)"]
+           + [f"Month Contribution\n{name[r]}" for r in regs] + [f"Percent of Sales\nRegion {name[r]}" for r in regs])
+    keys = ([("month", "t"), ("total", "m")] + [(r, "m") for r in regs] + [("cont", "p")]
+            + [(f"{r}_contrib", "p") for r in regs] + [(f"{r}_pct", "p") for r in regs])
+    return hdr, keys
+
+
+def mw_reg_grand(block: dict) -> list:
+    g, regs = block["grand"], mw_regs(block)
+    return ([("GRAND TOTAL", "t"), (g["total"], "m")] + [(g[r], "m") for r in regs] + [("", "p")]
+            + [("", "p") for _ in regs] + [(g[f"{r}_contrib"], "p") for r in regs])
+
+
+def mw_reg_half(label: str, months: list, grand: dict, regs: list) -> list:
+    """One half-year row in the region layout. A region the source does not carry (the VFL slice has no Non VFL)
+    reads "—", never a made-up zero."""
+    pc = lambda a, b: (a / b * 100) if b else 0.0
+    tot = sum(x.get("total") or 0 for x in months)
+    sums = {r: sum(x.get(r) or 0 for x in months) for r in regs}
+    has = {r: r in grand for r in regs}
+    dash = ("—", "t")
+    return ([(label, "t"), (tot, "m")] + [(sums[r], "m") if has[r] else dash for r in regs]
+            + [(pc(tot, grand["total"]), "p")]
+            + [(pc(sums[r], grand[r]), "p") if has[r] else dash for r in regs]
+            + [(pc(sums[r], tot), "p") if has[r] else dash for r in regs])
 
 
 def mw_data_html(mw: dict) -> str:
@@ -1375,7 +1429,7 @@ def mw_data_html(mw: dict) -> str:
     def _p(v): return f"{v:,.2f}%"
 
     def _cols(fy):
-        return _MW_REG if mw[fy]["type"] == "region" else _MW_STD
+        return mw_cols(mw[fy])
 
     def _cell(txt, align, bg, bold=False, color="#1f2937"):
         w = "800" if bold else "500"
@@ -1426,9 +1480,7 @@ def mw_data_html(mw: dict) -> str:
                 gtds += f"<td {_GAP}></td>"
             g = mw[fy]["grand"]
             if mw[fy]["type"] == "region":
-                vals = [("GRAND TOTAL", "t"), (g["total"], "m"), (g["ene"], "m"),
-                        (g["south"], "m"), ("", "p"), ("", "p"), ("", "p"),
-                        (g["ene_contrib"], "p"), (g["south_contrib"], "p")]
+                vals = mw_reg_grand(mw[fy])
             else:
                 vals = [("GRAND TOTAL", "t"), (g["total"], "m"), (g["prpl"], "m"),
                         (g["mripl"], "m"), ("", "p")]
@@ -1459,12 +1511,7 @@ def mw_data_html(mw: dict) -> str:
                 lbl = name if live in (0, hi - lo) else f"{name} ({live}/{hi-lo} mth)"
                 pct = lambda a, b: (a / b * 100) if b else 0.0
                 if mw[fy]["type"] == "region":
-                    ene = sum(r.get("ene") or 0 for r in rowsl)
-                    sth = sum(r.get("south") or 0 for r in rowsl)
-                    vals = [(lbl, "t"), (tot, "m"), (ene, "m"), (sth, "m"),
-                            (pct(tot, g["total"]), "p"),
-                            (pct(ene, g["ene"]), "p"), (pct(sth, g["south"]), "p"),
-                            (pct(ene, tot), "p"), (pct(sth, tot), "p")]
+                    vals = mw_reg_half(lbl, rowsl, g, mw_regs(mw[fy]))
                 else:
                     vals = [(lbl, "t"), (tot, "m"),
                             (sum(r.get("prpl") or 0 for r in rowsl), "m"),
@@ -1495,12 +1542,7 @@ def mw_data_html(mw: dict) -> str:
                 # block, where PRPL and MRIPL read "—" because neither source
                 # divides VFL that way. See `_mw_image`, which does the same.
                 if mw[fy]["type"] == "region":
-                    ene = sum(x["ene"] for x in seg)
-                    sth = sum(x["south"] for x in seg)
-                    vals = [(f"{name}  {pr['label']}", "t"), (tot, "m"), (ene, "m"),
-                            (sth, "m"), (pc(tot, pg["total"]), "p"),
-                            (pc(ene, pg["ene"]), "p"), (pc(sth, pg["south"]), "p"),
-                            (pc(ene, tot), "p"), (pc(sth, tot), "p")]
+                    vals = mw_reg_half(f"{name}  {pr['label']}", seg, pg, mw_regs(mw[fy]))
                 else:
                     vals = [(f"{name}  {pr['label']}", "t"), (tot, "m"),
                             ("—", "t"), ("—", "t"), (pc(tot, pg["total"]), "p")]

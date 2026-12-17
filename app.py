@@ -2377,7 +2377,7 @@ fresh = L.data_freshness(df_all)
 # --------------------------------------------------------------------------- #
 n_stores_all = df_all[L.COL_STORE_LABEL].nunique()
 _regions_txt = ", ".join(
-    r for r in ["East & NE", "South"]
+    r for r in PL.REGION_ORDER
     if r in set(df_all[L.COL_REGION].dropna().unique())) or "—"
 st.sidebar.markdown(
     f'<div style="display:flex;align-items:center;gap:10px;margin:0 0 2px;">'
@@ -2694,7 +2694,7 @@ def render_gd_table(disp, label_cols, key, region_grouped=False):
     disp = disp[cols].copy()
     rows, rtypes = [], []
     if region_grouped and "Region" in disp.columns:
-        for reg in [r for r in ["East & NE", "South"] if r in disp["Region"].unique()]:
+        for reg in [r for r in PL.REGION_ORDER if r in disp["Region"].unique()]:
             sub = disp[disp["Region"] == reg]
             for _, rr in sub.iterrows():
                 rows.append(rr.to_dict())
@@ -2752,7 +2752,7 @@ def _grouped_gd_rows(detail, sum_cols, pct_fill, label_cols):
         return r
 
     rows, rtypes = [], []
-    for reg in [r for r in ["East & NE", "South"] if r in detail["Region"].unique()]:
+    for reg in [r for r in PL.REGION_ORDER if r in detail["Region"].unique()]:
         rsub = detail[detail["Region"] == reg]
         for code in pd.unique(rsub["Store Code"]):
             ssub = rsub[rsub["Store Code"] == code]
@@ -2851,7 +2851,7 @@ def build_store_brand_gd(detail):
         return r
 
     rows, rtypes = [], []
-    for reg in [r for r in ["East & NE", "South"] if r in detail["Region"].unique()]:
+    for reg in [r for r in PL.REGION_ORDER if r in detail["Region"].unique()]:
         rsub = detail[detail["Region"] == reg]
         for code in pd.unique(rsub["Store Code"]):
             ssub = rsub[rsub["Store Code"] == code]
@@ -2967,7 +2967,7 @@ def render_productivity(pr, key):
                 "PSFPD": (ty / opd / ca) if ca and opd else None}
 
     rows, rtypes = [], []
-    for reg in [r for r in ["East & NE", "South"] if r in pr["Region"].unique()]:
+    for reg in [r for r in PL.REGION_ORDER if r in pr["Region"].unique()]:
         sub = pr[pr["Region"] == reg]
         for _, r in sub.iterrows():
             rows.append(r.to_dict())
@@ -3209,7 +3209,7 @@ if nav == "↩️ GRT":
             _rng = st.date_input("Dates", value=(_today.replace(day=1), max(_gdf["Date"])),
                                  min_value=min(_gdf["Date"]), max_value=max(max(_gdf["Date"]), _today), key="grt_dates")
         with _c2:
-            _regs = st.multiselect("Region", ["East & NE", "South"], default=["East & NE", "South"], key="grt_reg")
+            _regs = st.multiselect("Region", PL.REGION_ORDER, default=PL.REGION_ORDER, key="grt_reg")
         with _c3:
             _all_st = sorted(_gdf["Store Name"].unique())
             _sts = st.multiselect("Stores", _all_st, default=[], placeholder="All stores", key="grt_st")
@@ -3273,7 +3273,7 @@ if nav == "🏢 B2B":
             _rng = st.date_input("Dates", value=(_today.replace(day=1), max(_bdf["Date"])),
                                  min_value=min(_bdf["Date"]), max_value=max(max(_bdf["Date"]), _today), key="b2b_dates")
         with _c2:
-            _regs = st.multiselect("Region", ["East & NE", "South"], default=["East & NE", "South"], key="b2b_reg")
+            _regs = st.multiselect("Region", PL.REGION_ORDER, default=PL.REGION_ORDER, key="b2b_reg")
         with _c3:
             _sts = st.multiselect("Stores", sorted(_bdf["Store Name"].unique()), default=[], placeholder="All stores", key="b2b_st")
         with _c4:
@@ -4678,7 +4678,7 @@ if nav == "⚖️ Gender Mix":
         render_gender_mix_grouped(detail, f"gender_mix_store_{gd_asof:%Y%m%d}")
     else:
         srows, srtypes = [], []
-        for reg in [r for r in ["East & NE", "South"] if r in summary["Region"].unique()]:
+        for reg in [r for r in PL.REGION_ORDER if r in summary["Region"].unique()]:
             sub = summary[summary["Region"] == reg]
             for _, rr in sub.iterrows():
                 srows.append(rr.to_dict())

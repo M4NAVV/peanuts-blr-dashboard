@@ -172,7 +172,7 @@ def regions_of(df, vfl=False) -> list:
         present = set(df[L.COL_STORE_LABEL].map(reg).dropna())
     else:
         present = set(df["region"].dropna())
-    order = ["East & NE", "South"]
+    order = ["East & NE", "South", "Non VFL"]
     return ([r for r in order if r in present]
             + sorted(present - set(order)))
 

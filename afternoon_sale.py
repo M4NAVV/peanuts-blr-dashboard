@@ -73,8 +73,27 @@ OUTSTATION = [  # (city, [(code, name)])
     ("DIBRUGARH", [(106, "MANYAVAR & MOHEY")]),
 ]
 SOUTH = [(107, "GRAND KAMRAJ ROAD"), (108, "COMMERCIAL STREET"), (109, "KAMRAJ ROAD"), (110, "M.G. ROAD"),
-         (111, "ORION MALL"), (112, "JAYANAGAR"), (113, "CMH ROAD"), (114, "DVG ROAD"),
-         (115, "INDIAN GARAGE")]   # 17 Dec: non-VFL, opened 16 Dec — South zone + store wise, never the VFL pages
+         (111, "ORION MALL"), (112, "JAYANAGAR"), (113, "CMH ROAD"), (114, "DVG ROAD")]
+# ★ NON VFL — ITS OWN BAND, NEVER INSIDE SOUTH OR EAST (Manav, 17 Dec: "grouped as NONVFL in all reports so that it
+# shows separately … and does not merge with vfl stores"). Indian Garage is named here; any LATER store lands here by
+# itself from its storemaster row: not on a layout above, PRINCIPAL is not VFL, first bill on or before the day, open.
+# The Siliguri / outstation brand counters stay under East & NE (Manav, 17 Dec 11:26: "no" to moving them).
+NON_VFL = [(115, "INDIAN GARAGE")]
+
+
+def non_vfl(d: "Day") -> list[int]:
+    """The NON VFL band's codes for this day: the named ones plus any new non-VFL store storemaster knows."""
+    fixed = {c for _, g in SILIGURI for c, _ in g} | {c for _, g in OUTSTATION for c, _ in g} | {c for c, _ in SOUTH}
+    out = [c for c, _ in NON_VFL if c not in d.closed]
+    for c, m in sorted(d.master.items()):
+        if c in fixed or c in out or c in d.closed:
+            continue
+        if str(m.get("PRINCIPAL", "")).strip().upper() == "VFL":
+            continue
+        first = _date(m.get("FIRST BILL DATE"))
+        if first and dt.date(2026, 12, 1) <= first <= d.date:     # new stores only — never sweep up a legacy row
+            out.append(c)
+    return out
 VFL = {  # (region, format) -> [(code, name in the ranked tables, short name for "No. 1 store")]
     ("EAST", "MANYAVAR & MOHEY"): [(58, "MANYAVAR & MOHEY PLANET MALL", "Planet Mall"),
                                    (106, "MANYAVAR & MOHEY DIBRUGARH", "Dibrugarh"),
@@ -200,7 +219,8 @@ def check(d: Day, today: dt.date) -> list[str]:
     why = []
     if d.date != today:
         why.append(f"the sheet's DATE is {d.date:%d %b %Y}, not today ({today:%d %b %Y}) — yesterday's figures?")
-    listed = {c for _, g in SILIGURI for c, _ in g} | {c for _, g in OUTSTATION for c, _ in g} | {c for c, _ in SOUTH}
+    listed = ({c for _, g in SILIGURI for c, _ in g} | {c for _, g in OUTSTATION for c, _ in g} | {c for c, _ in SOUTH}
+              | set(non_vfl(d)))
     stray = sorted(set(d.sale) - listed)
     if stray:
         why.append(f"store code(s) {stray} are in the tab but on none of the seven layouts — add them to afternoon.py")
@@ -438,8 +458,9 @@ def _place(d: Day, code: int) -> tuple[str, str, str]:
 def img_storewise(d: Day) -> str:
     east = [c for _, g in SILIGURI for c, _ in g] + [c for _, g in OUTSTATION for c, _ in g]
     south = [c for c, _ in SOUTH]
+    nv = non_vfl(d)
     rows, grand, region_tot, cities = [], 0.0, {}, set()
-    for region, codes in (("EAST & NE", east), ("SOUTH", south)):
+    for region, codes in (("EAST & NE", east), ("SOUTH", south)) + ((("NON VFL", nv),) if nv else ()):
         codes = [c for c in codes if c not in d.closed]
         recs = sorted((_place(d, c) + (c,) for c in codes))
         rows.append(f"<tr class=band><td colspan=4>{esc(region)}</td></tr>")
@@ -465,9 +486,10 @@ def img_storewise(d: Day) -> str:
     body = ("<table class=grid><tr><th>City</th><th>Location</th><th>Brand</th><th class=r>Sale</th></tr>"
             + "".join(rows) + "</table>")
     tiles = [("Grand total", inr(grand)), ("East & NE", inr(region_tot["EAST & NE"])),
-             ("South", inr(region_tot["SOUTH"])), ("Cities", str(len(cities)))]
+             ("South", inr(region_tot["SOUTH"])),
+             ("Non VFL", inr(region_tot["NON VFL"])) if nv else ("Cities", str(len(cities)))]
     return page("All stores · Region › City › Location", "Store Wise Sale — City & Location", d, tiles, body,
-                "Every open store in storemaster" + _missing_note(d, east + south))
+                "Every open store in storemaster" + _missing_note(d, east + south + nv))
 
 
 def img_summary(d: Day) -> str:
@@ -484,23 +506,25 @@ def img_summary(d: Day) -> str:
     sil = [c for _, g in SILIGURI for c, _ in g]
     out = [c for _, g in OUTSTATION for c, _ in g]
     south = [c for c, _ in SOUTH]
+    nv = non_vfl(d)
     # ★ fixed widths, so the zone table and the VFL table line up column for column
     head = ("<colgroup><col style='width:46%'><col style='width:20%'><col style='width:16%'><col style='width:18%'></colgroup>"
             "<tr><th>Block</th><th class=r>Sale</th><th class=r>Live / active</th><th class=r>Avg / store</th></tr>")
     zone = (f"<table>{head}<tr class=band><td colspan=4>ZONE SUMMARY</td></tr>"
             + tr("SILIGURI", sil) + tr("OUTSTATION", out) + tr("EAST ZONE TOTAL", sil + out, "sub")
-            + tr("SOUTH ZONE", south) + tr("GRAND TOTAL", sil + out + south, "tot") + "</table>")
+            + tr("SOUTH ZONE", south) + (tr("NON VFL", nv) if nv else "")
+            + tr("GRAND TOTAL", sil + out + south + nv, "tot") + "</table>")
     fmts = [(f"{r} · {f}", [c for c, _, _ in VFL[(r, f)]]) for r in ("EAST", "SOUTH") for f in ("MANYAVAR & MOHEY", "MANYAVAR")]
     vfl_all = [c for _, cs in fmts for c in cs]
     vfl = (f"<table style='margin-top:30px'>{head}<tr class=band><td colspan=4>VFL STORES · FORMAT WISE</td></tr>"
            + "".join(tr(l, cs) for l, cs in fmts) + tr("VFL TOTAL", vfl_all, "grand") + "</table>")
-    g, live, act = line(sil + out + south)
+    g, live, act = line(sil + out + south + nv)
     v, _, _ = line(vfl_all)
     tiles = [("Grand total", inr(g)), ("Live stores", f"{live} / {act}"), ("Avg / store", inr(g / act) if act else "—"),
              ("VFL total", inr(v))]
     return page("All store total", "Overall Summary — Block Wise", d, tiles, zone + vfl,
                 "Live = sold something today · Active = open in storemaster · Avg / store = sale ÷ active · "
-                "Siliguri mall brands counted as counters" + _missing_note(d, sil + out + south))
+                "Siliguri mall brands counted as counters" + _missing_note(d, sil + out + south + nv))
 
 
 IMAGES = [  # (file stem, the words in the WhatsApp message, builder) — HIS ORDER
@@ -589,7 +613,7 @@ def sample() -> Day:
             master[c] = {"CITY": city, "LOCATION": city, "STORE NAME": n.split(" ")[0] if n.startswith("CP") else n}
     for c, n in SOUTH:
         master[c] = {"CITY": "BENGALURU", "LOCATION": n, "STORE NAME": "MANYAVAR & MOHEY" if c in (107, 108, 110, 111, 112) else "MANYAVAR"}
-    master[115] = {"CITY": "BENGALURU", "LOCATION": "AECS", "STORE NAME": "INDIAN GARAGE"}   # opened 16 Dec; not in his 25 Oct images
+    master[115] = {"CITY": "BENGALURU", "LOCATION": "AECS", "STORE NAME": "INDIAN GARAGE", "PRINCIPAL": "SLPL"}   # opened 16 Dec; not in his 25 Oct images
     s.setdefault(115, 0)
     return Day(dt.date(2026, 10, 25), "15:30", {k: float(v) for k, v in s.items()},
                {k: float(v) for k, v in t.items()}, master, set())
