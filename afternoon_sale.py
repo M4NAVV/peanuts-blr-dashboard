@@ -676,8 +676,18 @@ def _chrome() -> str:
     raise SystemExit("no Chrome found to draw the images (set CHROME)")
 
 
-def render(html_text: str, out: Path) -> Path:
-    """Chrome draws the page tall; the empty stone below the card is trimmed off."""
+# ★ 17 Dec 2026 — CRISP ON THE PHONE (Manav: "the quality of this is sub par … the clarity should be perfect").
+# WhatsApp shrinks a picture until its long side is 1,600 px: the store-wise card was drawn 2160 × 6768 and arrived at
+# 510 × 1600 (a quarter), every other card lost 36–62 %. So each picture is now drawn at WhatsApp's own size — 1080 px
+# wide at 1:1, never taller than MAX_H — and a longer table goes out in numbered parts, cut only between city blocks,
+# its heading row repeated. Nothing is shrunk on the way, so what we draw is what arrives.
+MAX_H = 1600          # WhatsApp keeps up to 1,600 px on the long side
+WIDTH = 1080          # px that arrive on the phone
+CSS_W = 1080          # laid out as designed, drawn 1:1 (a narrower layout ×1.32 made 27 pictures out of 7 — too many)
+
+
+def _shoot(html_text: str):
+    """Chrome draws the page at 1:1, 1080 wide; the empty stone below the card is trimmed off. -> PIL image."""
     from PIL import Image
     with tempfile.TemporaryDirectory() as tmp:
         src, shot = Path(tmp) / "p.html", Path(tmp) / "p.png"
@@ -686,7 +696,7 @@ def render(html_text: str, out: Path) -> Path:
         # silently draws nothing without somewhere to keep a profile
         subprocess.run([_chrome(), "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
                         f"--user-data-dir={tmp}/profile", "--disable-dev-shm-usage",
-                        "--force-device-scale-factor=2", "--window-size=1080,3600", "--virtual-time-budget=8000",
+                        f"--force-device-scale-factor={WIDTH / CSS_W:.4f}", f"--window-size={CSS_W},8000", "--virtual-time-budget=8000",
                         f"--screenshot={shot}", src.as_uri()], check=True, capture_output=True, timeout=120)
         im = Image.open(shot).convert("RGB")
         bg = im.getpixel((5, im.height - 5))
@@ -694,14 +704,87 @@ def render(html_text: str, out: Path) -> Path:
         bottom = im.height - 1
         while bottom > 0 and all(px[x, bottom] == bg for x in range(0, im.width, 7)):
             bottom -= 1
-        im = im.crop((0, 0, im.width, min(im.height, bottom + 72)))
-        out.parent.mkdir(parents=True, exist_ok=True)
-        im.save(out, optimize=True)
+        return im.crop((0, 0, im.width, min(im.height, bottom + 36)))
+
+
+def render(html_text: str, out: Path) -> Path:
+    im = _shoot(html_text)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out, optimize=True)
     return out
 
 
+_TR = re.compile(r"<tr\b.*?</tr>", re.S)
+
+
+def _cuttable(row: str) -> bool:
+    """A part may START at this row: a band, or a row that names its city — never mid-city, never on a total (a city's
+    total stays on the same picture as its stores)."""
+    if re.search(r"class=['\"]?[^>]*\b(sub|tot|grand)\b", row[:80]):
+        return False
+    if re.search(r"class=['\"]?[^>]*\bband\b", row[:80]):
+        return True
+    m = re.match(r"<tr[^>]*>\s*<td>(.*?)</td>", row, re.S)
+    return bool(m and re.sub(r"<[^>]+>", "", m.group(1)).strip())
+
+
+def _part(html_text: str, table: str, rows: list[str], head: str, k: int, n: int | None, first: bool, last: bool) -> str:
+    body = re.sub(r"<tr\b.*?</tr>", "", table, flags=re.S)
+    new = body.replace("</table>", head + "".join(rows) + "</table>", 1) if head else body.replace("</table>", "".join(rows) + "</table>", 1)
+    h = html_text.replace(table, new, 1)
+    if not first:
+        h = re.sub(r"<div class=tiles>.*?</div><div class=body>", "<div class=body>", h, count=1, flags=re.S)
+    if not last:
+        h = re.sub(r"<div class=n>.*?</div>", "<div class=n>continued on the next picture</div>", h, count=1, flags=re.S)
+    if n:                                       # "PART 1 OF 3" rides in the small line above the title, never wraps it
+        h = re.sub(r"(<div class=kick>)(.*?)(</div>)", lambda m: f"{m.group(1)}{m.group(2)} · part {k} of {n}" + m.group(3),
+                   h, count=1, flags=re.S)
+    return h
+
+
+def paginate(html_text: str) -> list[str]:
+    """One page if it fits MAX_H, else parts of the longest table, each cut at a city/band row and fitting MAX_H."""
+    if _shoot(html_text).height <= MAX_H:
+        return [html_text]
+    tables = re.findall(r"<table\b.*?</table>", html_text, re.S)
+    table = max(tables, key=lambda t: len(_TR.findall(t)))
+    rows = _TR.findall(table)
+    head = rows[0] if "<th" in rows[0] else ""
+    rows = rows[1:] if head else rows
+    band = lambda r: bool(re.search(r"class=['\"]?[^>]*\bband\b", r[:80]))
+    # never leave a heading (band) as the last line of a part: cut BEFORE a run of headings, not inside it
+    cuts = [i for i, r in enumerate(rows) if i and _cuttable(r) and not band(rows[i - 1])]
+    parts, start = [], 0
+    while start < len(rows):
+        ends = [c for c in cuts if c > start] + [len(rows)]
+        best = None
+        lo, hi = 0, len(ends) - 1                      # the longest run of whole blocks that still fits
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            h = _part(html_text, table, rows[start:ends[mid]], head, 9, 9, not parts, ends[mid] == len(rows))  # "(9/9)": measure with the part label
+            if _shoot(h).height <= MAX_H:
+                best, lo = ends[mid], mid + 1
+            else:
+                hi = mid - 1
+        if best is None:                               # one block alone is too tall: take it anyway, never lose rows
+            best = ends[0]
+        parts.append((start, best))
+        start = best
+    n = len(parts)
+    return [_part(html_text, table, rows[a:b], head, k, n, k == 1, k == n) for k, (a, b) in enumerate(parts, 1)]
+
+
 def build(d: Day, folder: Path) -> list[tuple[str, str, Path]]:
-    return [(stem, words, render(fn(d), folder / f"{stem}.png")) for stem, words, fn in IMAGES]
+    """Each picture once; a long one as parts "5-store-wise.1", ".2" … with "(1/3)" in its words."""
+    out = []
+    for stem, words, fn in IMAGES:
+        pages = paginate(fn(d))
+        if len(pages) == 1:
+            out.append((stem, words, render(pages[0], folder / f"{stem}.png")))
+        else:
+            for k, h in enumerate(pages, 1):
+                out.append((f"{stem}.{k}", f"{words} ({k}/{len(pages)})", render(h, folder / f"{stem}.{k}.png")))
+    return out
 
 
 def zip_bytes(files) -> bytes:
