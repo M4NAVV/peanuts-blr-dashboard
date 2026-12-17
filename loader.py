@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 from datetime import datetime
 
 import pandas as pd
@@ -826,6 +827,15 @@ def store_summary(df: pd.DataFrame) -> pd.DataFrame:
     return g
 
 
+def mobile_last4(m) -> str:
+    """A customer number as shown anywhere outside the private feed: '••••••1234'. Never the full number."""
+    t = "" if m is None else str(m).strip()
+    if t.endswith(".0"):                      # a number read as a float: 9876543210.0
+        t = t[:-2]
+    d = re.sub(r"\D", "", t)
+    return "••••••" + d[-4:] if len(d) >= 4 else "••••"
+
+
 def customer_stats(df: pd.DataFrame) -> dict:
     """New vs repeat split at the bill level, plus a monthly repeat trend."""
     valid = df[df[COL_MOBILE].replace("", pd.NA).notna()].copy()
@@ -849,6 +859,9 @@ def customer_stats(df: pd.DataFrame) -> dict:
         .sort_values("spend", ascending=False)
         .head(20)
     )
+    # ★ 17 Dec 2026 (W3, Manav's rule): a customer's number leaves this function as its LAST 4 DIGITS ONLY.
+    # The app is public; it used to get the full number and mask it behind a tick-box any visitor could untick.
+    top[COL_MOBILE] = top[COL_MOBILE].map(mobile_last4)
 
     bills["month"] = bills["date"].dt.to_period("M").dt.to_timestamp()
     trend = (

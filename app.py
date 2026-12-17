@@ -5133,12 +5133,9 @@ if nav == "Customers":
         )
 
     st.subheader("Top customers by spend")
-    mask_num = st.checkbox("Mask mobile numbers", value=True)
+    st.caption("Customer numbers show the last 4 digits only.")
     top = cs["top"].rename(
         columns={L.COL_MOBILE: "Mobile", "spend": "Spend (₹)", "visits": "Visits"})
-    if mask_num:
-        top["Mobile"] = top["Mobile"].astype(str).apply(
-            lambda m: m[:2] + "•••" + m[-2:] if len(m) >= 4 else "•••")
     _safe_dataframe(
         top, use_container_width=True, hide_index=True,
         column_config={"Spend (₹)": st.column_config.NumberColumn(format="₹%.2f")},
