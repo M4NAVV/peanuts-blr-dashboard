@@ -1195,13 +1195,14 @@ def _sms_cols(mode="all"):
     head = {"all": [("CITY", "l"), ("LOCATION", "l"), ("BRAND", "l")],
             "vfl": [("STORE NAME", "l")],
             "mixed": [("STORE NAME", "l"), ("BRAND", "l")],
+            "vflmix": [("STORE NAME", "l"), ("BRAND", "l")],
             "city": [("CITY", "l")]}[mode]
     money = [("MTD TARGET", "r"), ("MTD ACHIEVED", "r"), ("MTD ACHIEVED %", "r"),
              ("YTD TARGET", "r"), ("YTD ACHIEVED", "r"),
              ("YTD ACHIEVED %", "r"), ("DAY TARGET", "r"),
              ("TOTAL SYSTEM SALE", "r")]
     split = [("MANYAVAR SYSTEM SALE", "r"), ("MOHEY SYSTEM SALE", "r"),
-             ("TWAMEV SYSTEM SALE", "r")] if mode in ("vfl", "all") else []
+             ("TWAMEV SYSTEM SALE", "r")] if mode in ("vfl", "all", "vflmix") else []
     return head + money + split + [("MANUAL SALE", "r")]
 
 
@@ -1543,8 +1544,13 @@ def south_night_sms(pf_df, region=None, targets=None, day=None,
     # The whole estate gets the merged shape — a CITY column in front, BRAND for
     # every store, and the VFL brand-line split kept for the eight that fill it.
     # A single region keeps the shape it had, which is what the tests exercise.
-    vfl = bool(south["is_vfl"].all()) if "is_vfl" in south.columns else False
-    mode = "all" if region is None else ("vfl" if vfl else "mixed")
+    # ★ A NON-VFL STORE IN A VFL REGION (17 Dec: Indian Garage 115 joined South).
+    # "all VFL" used to be the only test, so one non-VFL store would have dropped
+    # the Manyavar / Mohey / Twamev split for the eight VFL stores. A region with
+    # some VFL stores keeps the split and gains a BRAND column ("vflmix").
+    _v = south["is_vfl"].astype(bool) if "is_vfl" in south.columns else pd.Series(dtype=bool)
+    vfl, vfl_any = bool(len(_v) and _v.all()), bool(_v.any())
+    mode = "all" if region is None else ("vfl" if vfl else ("vflmix" if vfl_any else "mixed"))
     return {"day": day, "region": region or "Peanuts Retail", "rows": rows,
             "ytd_from": ytd_from, "has_targets": bool(targets),
             "mode": mode,
@@ -1764,12 +1770,12 @@ def render_night_sms(sheet, by="store") -> Image.Image:
                 # group: Manav's standing preference on these sheets, and it
                 # survives a reader copying rows out of the middle.
                 head = [r["city"], r["name"], r.get("brand", "")]
-        elif mode == "mixed":
+        elif mode in ("mixed", "vflmix"):
             head = ["G. TOTAL", ""] if kind == "grand" else [r["name"], r.get("brand", "")]
         else:
             head = ["G. TOTAL"] if kind == "grand" else [r["name"]]
         split = ([_money(r["manyavar"]), _money(r["mohey"]), _money(r["twamev"])]
-                 if mode in ("vfl", "all") else [])
+                 if mode in ("vfl", "all", "vflmix") else [])
         return head + [
             _money(r["mtd_target"]), _money(r["mtd"]),
             pct(r["mtd"], r["mtd_target"]), _money(r["ytd_target"]),

@@ -43,7 +43,7 @@ def test_storemaster_closure_removes_a_store_everywhere():
     d = A.sample()
     d.closed = {54}                                       # Colorplus Jamshedpur closed
     s = _strip(A.img_summary(d))
-    assert "18 / 20" in s and "40 / 48" in s
+    assert "18 / 20" in s and "40 / 49" in s       # 49 = 48 + Indian Garage 115 (17 Dec)
     assert "JAMSHEDPUR" not in A.img_outstation(d)
 
 
@@ -67,7 +67,7 @@ def test_every_listed_store_is_on_a_layout_once():
     out = [c for _, g in A.OUTSTATION for c, _ in g]
     south = [c for c, _ in A.SOUTH]
     every = sil + out + south
-    assert len(every) == len(set(every)) == 49
+    assert len(every) == len(set(every)) == 50   # + 115 Indian Garage (17 Dec)
     vfl = [c for v in A.VFL.values() for c, _, _ in v]
     assert len(vfl) == len(set(vfl)) == 20 and set(vfl) <= set(every)
 

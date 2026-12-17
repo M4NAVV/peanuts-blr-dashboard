@@ -73,7 +73,8 @@ OUTSTATION = [  # (city, [(code, name)])
     ("DIBRUGARH", [(106, "MANYAVAR & MOHEY")]),
 ]
 SOUTH = [(107, "GRAND KAMRAJ ROAD"), (108, "COMMERCIAL STREET"), (109, "KAMRAJ ROAD"), (110, "M.G. ROAD"),
-         (111, "ORION MALL"), (112, "JAYANAGAR"), (113, "CMH ROAD"), (114, "DVG ROAD")]
+         (111, "ORION MALL"), (112, "JAYANAGAR"), (113, "CMH ROAD"), (114, "DVG ROAD"),
+         (115, "INDIAN GARAGE")]   # 17 Dec: non-VFL, opened 16 Dec — South zone + store wise, never the VFL pages
 VFL = {  # (region, format) -> [(code, name in the ranked tables, short name for "No. 1 store")]
     ("EAST", "MANYAVAR & MOHEY"): [(58, "MANYAVAR & MOHEY PLANET MALL", "Planet Mall"),
                                    (106, "MANYAVAR & MOHEY DIBRUGARH", "Dibrugarh"),
@@ -588,6 +589,8 @@ def sample() -> Day:
             master[c] = {"CITY": city, "LOCATION": city, "STORE NAME": n.split(" ")[0] if n.startswith("CP") else n}
     for c, n in SOUTH:
         master[c] = {"CITY": "BENGALURU", "LOCATION": n, "STORE NAME": "MANYAVAR & MOHEY" if c in (107, 108, 110, 111, 112) else "MANYAVAR"}
+    master[115] = {"CITY": "BENGALURU", "LOCATION": "AECS", "STORE NAME": "INDIAN GARAGE"}   # opened 16 Dec; not in his 25 Oct images
+    s.setdefault(115, 0)
     return Day(dt.date(2026, 10, 25), "15:30", {k: float(v) for k, v in s.items()},
                {k: float(v) for k, v in t.items()}, master, set())
 
