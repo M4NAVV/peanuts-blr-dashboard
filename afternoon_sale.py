@@ -458,7 +458,7 @@ def _place(d: Day, code: int) -> tuple[str, str, str]:
     return (o[0] or city).strip(), (o[1] or loc).strip(), (o[2] or brand).strip()
 
 
-def _city_block(d: Day, codes: list[int], rows: list[str], cities: set) -> float:
+def _city_block(d: Day, codes: list[int], rows: list[str], cities: set, city_totals: bool = True) -> float:
     """Store rows city › location › brand, each city closing with its total. Returns the block's sale."""
     recs = sorted((_place(d, c) + (c,) for c in codes))
     bt = 0.0
@@ -474,7 +474,8 @@ def _city_block(d: Day, codes: list[int], rows: list[str], cities: set) -> float
                         f"<td>{esc(loc) if (cty, loc) != (last_city, last_loc) else ''}</td>"
                         f"<td>{esc(brand)}</td><td class=r>{inr(v)}</td></tr>")
             last_city, last_loc = cty, loc
-        rows.append(f"<tr class=sub><td colspan=3>{esc(city)} TOTAL</td><td class=r>{inr(ct)}</td></tr>")
+        if city_totals:
+            rows.append(f"<tr class=sub><td colspan=3>{esc(city)} TOTAL</td><td class=r>{inr(ct)}</td></tr>")
         bt += ct
     return bt
 
@@ -497,7 +498,7 @@ def img_storewise(d: Day) -> str:
             nt = 0.0
             for b in sorted({_place(d, c)[2] for c in nv}):
                 part = [c for c in nv if _place(d, c)[2] == b]
-                bt = _city_block(d, part, rows, cities)
+                bt = _city_block(d, part, rows, cities, city_totals=False)   # brand total only (Manav 12:25)
                 sub(f"{b} TOTAL", bt)
                 nt += bt
             sub("NON VFL TOTAL", nt)

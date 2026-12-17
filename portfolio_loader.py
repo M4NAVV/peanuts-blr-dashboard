@@ -115,6 +115,27 @@ def store_master() -> pd.DataFrame:
     return m
 
 
+def split_nonvfl() -> dict:
+    """{code: BRAND} of the non-VFL stores that sit in a VFL region and are shown as its NON VFL sub-section
+    (Manav, 17 Dec: South = VFL, then Non VFL brand by brand, then South total). East & NE is never split — its mall
+    counters stay as they are — so only South's non-VFL stores are here."""
+    m = store_master()
+    m = m[(m["region"] == "South") & ~m["is_vfl"]]
+    return {int(c): str(b).upper() for c, b in zip(m["code"], m["brand"])}
+
+
+def region_sections(grp: pd.DataFrame, code_col: str = "code") -> list:
+    """[(label, rows)] for one region's rows: [(None, all)] normally; for a region holding both VFL stores and
+    split_nonvfl() stores, [("VFL", vfl rows), (BRAND, that brand's rows), …]. Callers print a "<label> Total" after
+    each labelled part and "Non VFL Total" after the brands, then the region total as before."""
+    nv = split_nonvfl()
+    is_nv = pd.to_numeric(grp[code_col], errors="coerce").fillna(-1).astype(int).isin(nv)
+    if not is_nv.any() or is_nv.all():
+        return [(None, grp)]
+    brand = pd.to_numeric(grp[code_col], errors="coerce").fillna(-1).astype(int).map(nv)
+    return [("VFL", grp[~is_nv])] + [(b, grp[is_nv & (brand == b)]) for b in sorted(set(brand[is_nv]))]
+
+
 def _to_number(s: pd.Series) -> pd.Series:
     return pd.to_numeric(
         s.astype(str).str.replace(",", "", regex=False)
@@ -475,8 +496,10 @@ def region_store_report(df: pd.DataFrame, asof=None):
 
     l2l_rows, non_l2l_rows = [], []
     all_rows = []
-    for region, grp in present.groupby("region", sort=False):
-        region_rows = []
+    for region, grp_all in present.groupby("region", sort=False):
+      region_rows, nv_rows = [], []
+      for sec, grp in region_sections(grp_all):
+        sec_rows = []
         for _, r in grp.iterrows():
             sr = _store_row(r)
             parts = _halves(r["code"], sr)
@@ -489,12 +512,21 @@ def region_store_report(df: pd.DataFrame, asof=None):
                 (l2l_rows if (s is not None and e is not None and s <= e)
                  else non_l2l_rows).append(sr)
             region_rows.append(sr)
+            sec_rows.append(sr)
             rows.append(sr)
             types.append("store")
-        region_df = pd.DataFrame(region_rows)
-        all_rows.append(region_df)
-        rows.append(_total_row(f"{region} Total", region_df))
+        if sec is not None:                          # South: VFL Total, each brand's total (Manav, 17 Dec)
+            rows.append(_total_row(f"{sec} Total", pd.DataFrame(sec_rows)))
+            types.append("subtotal")
+            if sec != "VFL":
+                nv_rows += sec_rows
+      if nv_rows:
+        rows.append(_total_row("Non VFL Total", pd.DataFrame(nv_rows)))
         types.append("subtotal")
+      region_df = pd.DataFrame(region_rows)
+      all_rows.append(region_df)
+      rows.append(_total_row(f"{region} Total", region_df))
+      types.append("subtotal")
 
     grand = pd.concat(all_rows, ignore_index=True)
     rows.append(_total_row("Grand Total", grand))
@@ -643,10 +675,19 @@ def day_sales_ly_report(df: pd.DataFrame, day):
                 "Same Date LY": sub["Same Date LY"].sum()}
 
     all_rows = []
-    for region, grp in present.groupby("region", sort=False):
-        rrows = [_store_row(r) for _, r in grp.iterrows()]
-        for sr in rrows:
-            rows.append(sr); types.append("store")
+    for region, grp_all in present.groupby("region", sort=False):
+        rrows, nvr = [], []
+        for sec, grp in region_sections(grp_all):
+            part = [_store_row(r) for _, r in grp.iterrows()]
+            for sr in part:
+                rows.append(sr); types.append("store")
+            rrows += part
+            if sec is not None:
+                rows.append(_total_row(f"{sec} Total", pd.DataFrame(part))); types.append("subtotal")
+                if sec != "VFL":
+                    nvr += part
+        if nvr:
+            rows.append(_total_row("Non VFL Total", pd.DataFrame(nvr))); types.append("subtotal")
         rdf = pd.DataFrame(rrows); all_rows.append(rdf)
         rows.append(_total_row(f"{region} Total", rdf)); types.append("subtotal")
     grand = pd.concat(all_rows, ignore_index=True)
@@ -1016,9 +1057,21 @@ def gd_sheet_report(df: pd.DataFrame, asof=None):
     rows, types = [], []
     grand_rows = []
     l2l_rows, non_l2l_rows = [], []          # for the footer summary
-    for region, rgrp in attrs.groupby("region", sort=False):
+    _nv = split_nonvfl()
+    for region, rgrp_all in attrs.groupby("region", sort=False):
         region_rows = []
-        for newold, ngrp in rgrp.groupby("new_old", sort=False):
+        _is_nv = rgrp_all["code"].astype(int).isin(_nv)
+        # ★ SOUTH IN TWO SUB-SECTIONS (Manav, 17 Dec): its VFL stores by NEW/OLD as before, then VFL Total; then
+        # each non-VFL brand with its total, then Non VFL Total; then the region total. Other regions unchanged.
+        _split = _is_nv.any() and not _is_nv.all()
+        sections = ([("VFL", rgrp_all[~_is_nv])]
+                    + [(b, rgrp_all[_is_nv & (rgrp_all["code"].astype(int).map(_nv) == b)])
+                       for b in sorted(set(rgrp_all[_is_nv]["code"].astype(int).map(_nv)))]) \
+            if _split else [(None, rgrp_all)]
+        nv_rows = []
+        for sec, rgrp in sections:
+          sec_rows = []
+          for newold, ngrp in rgrp.groupby("new_old", sort=False):
             srows = []
             for _, a in ngrp.iterrows():
                 whole = _store_row(a)
@@ -1063,7 +1116,18 @@ def gd_sheet_report(df: pd.DataFrame, asof=None):
                 srows.append(whole)
             sdf = pd.DataFrame(srows)
             region_rows.append(sdf)
-            rows.append(_total_row(region, f"{newold} Total", sdf))
+            sec_rows.append(sdf)
+            if sec in (None, "VFL"):                 # a non-VFL brand closes on its own total, not a NEW/OLD one
+                rows.append(_total_row(region, f"{newold} Total", sdf))
+                types.append("subtotal")
+          if sec is not None:
+            secdf = pd.concat(sec_rows, ignore_index=True)
+            rows.append(_total_row(region, f"{sec} Total", secdf))
+            types.append("subtotal")
+            if sec != "VFL":
+                nv_rows.append(secdf)
+        if nv_rows:
+            rows.append(_total_row(region, "Non VFL Total", pd.concat(nv_rows, ignore_index=True)))
             types.append("subtotal")
         rdf = pd.concat(region_rows, ignore_index=True)
         grand_rows.append(rdf)

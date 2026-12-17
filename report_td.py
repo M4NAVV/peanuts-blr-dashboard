@@ -2228,8 +2228,10 @@ def _tva_group(rows):
     cities = {}
     for r in rows:
         cities.setdefault(r["city"], []).append(r)
-    for city in sorted(cities, key=lambda c: -sum(x["ytd"] for x in cities[c])):
-        members = cities[city]
+    import portfolio_loader as _PL
+    _nv = _PL.split_nonvfl()
+
+    def by_loc(members, city):
         locs = {}
         for r in members:
             locs.setdefault(r["name"], []).append(r)
@@ -2238,6 +2240,23 @@ def _tva_group(rows):
             out.extend(("store", r) for r in part)
             if len(part) > 1:
                 out.append(("loctotal", tot(part, f"{loc} TOTAL", city)))
+
+    for city in sorted(cities, key=lambda c: -sum(x["ytd"] for x in cities[c])):
+        members = cities[city]
+        nv = [r for r in members if int(r.get("code", -1)) in _nv]
+        vfl = [r for r in members if int(r.get("code", -1)) not in _nv]
+        if nv and vfl:
+            # ★ SOUTH'S CITY IN TWO SUB-SECTIONS (Manav, 17 Dec): VFL stores, VFL TOTAL; each non-VFL brand and
+            # its total; NON VFL TOTAL; then the city total as before.
+            by_loc(vfl, city)
+            out.append(("subtotal", tot(vfl, "VFL TOTAL")))
+            for b in sorted({_nv[int(r["code"])] for r in nv}):
+                part = [r for r in nv if _nv[int(r["code"])] == b]
+                by_loc(part, city)
+                out.append(("subtotal", tot(part, f"{b} TOTAL")))
+            out.append(("subtotal", tot(nv, "NON VFL TOTAL")))
+        else:
+            by_loc(members, city)
         out.append(("subtotal", tot(members, f"{city} TOTAL")))
     return out
 
