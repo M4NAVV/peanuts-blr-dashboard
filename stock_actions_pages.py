@@ -215,7 +215,8 @@ def pages(rec, code, store, names=None, font_px: int = 30):
 # sellers to our stores, by expected gain → 2 VFL transfers); the manager gets ONE page a day (the top ~30 lines, never a
 # second page) and, in the Monday pack, ONE "order these from VFL" page (top 20 by expected gain). The rest waits and rolls
 # in as pieces leave; each page says how many are left. Full lists stay in the back office (VFL 15).
-DAILY_LINES, ORDER_LINES, COMING_TOP = 30, 20, 5
+DAILY_LINES, ORDER_LINES, COMING_TOP = 50, 20, 5   # his 50 max a day (17 Dec 09:12)
+SHARES = (20, 20, 10)                                  # version B: returns · moves to our stores · VFL transfers
 
 
 def _do(t):
@@ -226,7 +227,20 @@ def _do(t):
         return "Send to our store", t.get("to_name"), f"unsold here {int(f.get('days') or 0)} days · design sells there"
     if k == 5:
         return "Send to our store", t.get("to_name"), f"sells there: {int(float(f.get('b_sold') or 0))} sold in 30 days, none left"
-    return "VFL transfer", _short(t.get("to_name")), f"{t.get('request_no')} · {_when(f.get('late'))}"
+    return "VFL transfer", _place(t.get("to_name")), f"{t.get('request_no')} · {_when(f.get('late'))}"
+
+
+def _place(name, most=32):
+    """A VFL-transfer destination on one line: our own stores by name; another franchisee's store as 'place (owner)',
+    so their Jayanagar never reads as ours; cut at `most` characters."""
+    n = _short(name).lstrip("*").strip()
+    if " - " in n:
+        owner, place = n.split(" - ", 1)[0].strip(), n.rsplit(" - ", 1)[-1].strip()
+        w = owner.replace("Pvt.Ltd.", "").replace("Pvt. Ltd", "").split()
+        owner = " ".join(w[:3] if len(w) > 2 and w[1].lower() in ("of", "&", "and") else w[:2]).rstrip(".")
+        n = f"{place} ({owner})"
+    n = n.replace("(", " (").replace("  ", " ").strip()
+    return n if len(n) <= most else n[: most - 1].rstrip() + "…"
 
 
 def is_monday_pack(asof):
@@ -240,34 +254,63 @@ def _fits(blocks, room):
     return sum(b.height + 30 for b in blocks) <= room
 
 
+def _pick(q, mix=None, cap=None):
+    """(today, rest) from the store's queue. Moves to our stores = fast sellers first (a store sold the piece 2+ in 30
+    days and has none: backtest 55% / 24% sell within 14 days), then dead pieces. A = returns first, then moves, then
+    VFL transfers; B = shares of the day (returns 20 · moves 20 · VFL transfers 10), a section short of work gives its
+    spare lines to the others; returns stay at the top."""
+    cap = cap or DAILY_LINES
+    mix = (mix or os.environ.get("STOCK_MIX", "A")).strip().upper()
+    groups = [[t for t in q if t["kind"] == 1], [t for t in q if t["kind"] == 5] + [t for t in q if t["kind"] == 3],
+              [t for t in q if t["kind"] == 2]]
+    if mix == "B":
+        take = [min(n, len(g)) for n, g in zip(SHARES, groups)]
+        spare = cap - sum(take)
+        for i, g in enumerate(groups):
+            more = min(spare, len(g) - take[i])
+            take[i] += more
+            spare -= more
+    else:
+        take, room = [], cap
+        for g in groups:
+            take.append(min(room, len(g)))
+            room -= take[-1]
+    today = [t for g, n in zip(groups, take) for t in g[:n]]
+    rest = [t for g, n in zip(groups, take) for t in g[n:]]
+    return today, rest
+
+
 def _v3_pages(rec, st, store, names, page, W, font_px):
     import festive_admin as FADM
     import snapshots_a4 as A4
     asof = pd.Timestamp(st.get("as_of") or rec.get("day"))
     q, inc, na = st.get("queue") or [], st.get("coming") or [], st.get("not_arrived") or []
     room = A4.PAGE_H - 2 * A4.PRINT_MARGIN - 260
+    today_all, rest = _pick(q)
+
+    def pcs(ts, kinds):
+        return int(sum(float(t["pcs"]) for t in ts if t["kind"] in kinds))
+
     daily = None
-    for n in range(DAILY_LINES, 4, -2):                      # never a second page: fewer lines if they don't fit
-        today, rest = q[:n], q[n:]
+    for n, fp in [(len(today_all), f) for f in (font_px, font_px - 2, font_px - 4)] + [(m, font_px - 4) for m in range(len(today_all) - 2, 4, -2)]:
+        today = today_all[:n]
+        rest_n = today_all[n:] + rest
         rows = []
         for i, t in enumerate(today, 1):
             do, to, why = _do(t)
             rows.append({"i": i, "do": do, "piece": _piece(t["facts"]), "bar": t.get("barcode") or "", "to": to,
                          "why": why, "n": float(t["pcs"])})
-        left = {"returns to VFL": sum(float(t["pcs"]) for t in rest if t["kind"] == 1),
-                "moves to our stores": sum(float(t["pcs"]) for t in rest if t["kind"] in (3, 5)),
-                "VFL transfers": sum(float(t["pcs"]) for t in rest if t["kind"] == 2)}
-        how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs, in this order: 1 VFL returns · "
-                             "2 the moves to our stores worth most · 3 VFL transfers",
-                          "Still waiting (they come onto this page as today's go): "
-                          + " · ".join(f"{k} {int(v):,} pcs" for k, v in left.items())
-                          + ". Each night's stock list closes every piece that has left the store, with no ticking; a piece "
-                            "not sent stays at the top.")
+        how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs. On this list: VFL returns "
+                             f"{pcs(today, (1,))} · moves to our stores {pcs(today, (3, 5))} (fast sellers {pcs(today, (5,))}) · "
+                             f"VFL transfers {pcs(today, (2,))} pcs",
+                          f"Waiting after today's list: VFL returns {pcs(rest_n, (1,))} · moves to our stores {pcs(rest_n, (3, 5))} · "
+                          f"VFL transfers {pcs(rest_n, (2,))} pcs; they come onto this page as today's go. Each night's stock "
+                          "list closes every piece that has left the store, with no ticking; a piece not sent stays on the list.")
         blocks = [how]
         if rows:
             blocks.append(FADM.table_image(rows, [("i", "int", "#"), ("do", "text", "DO THIS"), ("piece", "text", PIECE_HEAD),
                                                   ("bar", "text", "BARCODE"), ("to", "text", "SEND TO"), ("why", "text", "WHY"),
-                                                  ("n", "int", "PCS")], W, font_px=font_px, spread_numbers=True))
+                                                  ("n", "int", "PCS")], W, font_px=fp, spread_numbers=True))
         if na:
             blocks.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
                                       "check the goods inward; if they are not in the store, tell the office"))
@@ -279,7 +322,7 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                                                  f"the {len(top)} worth most below · check them in and put them out first"),
                                      FADM.table_image(top, [("from", "text", "FROM"), ("piece", "text", PIECE_HEAD),
                                                             ("why", "text", "WHY"), ("n", "int", "PCS")],
-                                                      W, font_px=font_px, spread_numbers=True)], gap=8))
+                                                      W, font_px=fp, spread_numbers=True)], gap=8))
         if _fits(blocks, room):
             daily = blocks
             break
