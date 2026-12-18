@@ -317,9 +317,13 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                                       f"{int(float(st['moves_blocked'])):,} pcs wait; each store takes at most 20 moved pieces a day, "
                                       "shared fairly between the stores sending"))
         if rows:
-            blocks.append(FADM.table_image(rows, [("i", "int", "#"), ("do", "text", "DO THIS"), ("piece", "text", PIECE_HEAD),
-                                                  ("bar", "text", "BARCODE"), ("to", "text", "SEND TO"), ("why", "text", "WHY"),
-                                                  ("n", "int", "PCS")], W, font_px=fp, spread_numbers=True))
+            spec = [("i", "int", "#"), ("do", "text", "DO THIS"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
+                    ("to", "text", "SEND TO"), ("why", "text", "WHY"), ("n", "int", "PCS")]
+            # ★ 18 Dec 2026: a row wider than the page made table_image squeeze the WHY column until its text ran into PCS
+            # ('184 days late1'); a smaller step is tried instead (report law 6: nothing cut or crammed)
+            if fp > font_px - 4 and FADM.table_image(rows, spec, 10 ** 5, font_px=fp, fill=False).width > W:
+                continue
+            blocks.append(FADM.table_image(rows, spec, W, font_px=fp, spread_numbers=True))
         if na:
             blocks.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
                                       "check the goods inward; if they are not in the store, tell the office"))
