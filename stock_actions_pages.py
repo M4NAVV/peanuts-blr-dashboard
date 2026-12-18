@@ -337,7 +337,7 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
             break
     out = []
     if daily and (q or inc or na):
-        out.append((daily, f"today's list · stock as of the {asof:%d %b} close"))
+        out.append((daily, "today's list"))
     ref = st.get("refill") or []
     if ref and is_monday_pack(asof):
         top, rest = ref[:ORDER_LINES], ref[ORDER_LINES:]
@@ -350,9 +350,75 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                           "what you sold, less what is already coming from our stores · sold 2: order 1. Other sizes on hand = this "
                           "design in its other sizes; you have none in this size. Raise as a VFL request or order the exact piece. Waiting for next "
                           f"Monday: {len(rest):,} lines, {int(sum(float(r['qty']) for r in rest)):,} pcs.")
-        tbl = FADM.table_image(rows, [("design", "text", "DESIGN"), ("colour", "text", "COLOUR"), ("size", "text", "SIZE"),
-                                      ("sold", "int", "SOLD (30 DAYS)"), ("coming", "int", "COMING FROM OUR STORES"),
-                                      ("qty", "int", "ORDER (PCS)"), ("oh", "int", "OTHER SIZES ON HAND")],
-                               W, font_px=font_px, spread_numbers=True)
-        out.append(([cap, tbl], f"Monday order from VFL · stock as of the {asof:%d %b} close"))
-    return [page(k + 1, len(out), bl, sub) for k, (bl, sub) in enumerate(out)]
+        spec = [("design", "text", "DESIGN"), ("colour", "text", "COLOUR"), ("size", "text", "SIZE"),
+                ("sold", "int", "SOLD (30 DAYS)"), ("coming", "int", "COMING FROM OUR STORES"),
+                ("qty", "int", "ORDER (PCS)"), ("oh", "int", "OTHER SIZES ON HAND")]
+        out.append(("flow", cap, spec, rows, "Monday order from VFL"))
+    return _flow(out, page, W, font_px, room, asof)
+
+
+MIN_FLOW_ROWS = 5
+
+
+def _flow(parts, page, W, font_px, room, asof):
+    """★ 18 Dec 2026 (Manav: 'if a store has less things we can just flow the 2 tables one by one, this way it saves
+    space'): sections FLOW — a later section starts right under the one before on the SAME page when its title, header
+    and at least MIN_FLOW_ROWS rows fit, with a gap between; a table that does not fit whole continues on the next page
+    with its header repeated. Nothing is shrunk or cut (report law 6)."""
+    from PIL import Image
+    import festive_admin as FADM
+    import snapshots_a4 as A4
+    GAP = 30
+    pages_, cur, used, subs = [], [], 0, []
+
+    def put(b):
+        nonlocal used
+        cur.append(b)
+        used += b.height + GAP
+
+    def flush():
+        nonlocal cur, used, subs
+        if cur:
+            pages_.append((cur, subs))
+        cur, used, subs = [], 0, []
+
+    for part in parts:
+        if part[0] != "flow":                               # a fixed block list (the daily page) — always fits one page
+            blocks, sub = part
+            if cur and used + sum(b.height + GAP for b in blocks) > room:
+                flush()
+            for b in blocks:
+                put(b)
+            subs.append(sub)
+            continue
+        _, cap, spec, rows, label = part
+        i, first = 0, True
+        while i < len(rows):
+            title = cap if first else A4._caption(W, f"{label} (continued)", "")
+            spacer = Image.new("RGB", (W, 40), "white") if cur else None
+            head_room = room - used - (spacer.height + GAP if spacer else 0) - title.height - 8 - GAP
+            n = len(rows) - i
+            tbl = None
+            while n >= 1:
+                t = FADM.table_image(rows[i:i + n], spec, W, font_px=font_px, spread_numbers=True)
+                if t.height <= head_room:
+                    tbl = t
+                    break
+                n -= 1
+            if tbl is None or (n < min(MIN_FLOW_ROWS, len(rows) - i) and cur):
+                if not cur:
+                    raise RuntimeError("a section's first rows do not fit an empty page")
+                flush()
+                continue
+            if spacer:
+                put(spacer)
+            put(A4._stack([title, tbl], gap=8))
+            if label not in subs:
+                subs.append(label)
+            i += n
+            first = False
+            if i < len(rows):
+                flush()
+    flush()
+    return [page(k + 1, len(pages_), bl, " · ".join(sb) + f" · stock as of the {asof:%d %b} close")
+            for k, (bl, sb) in enumerate(pages_)]
