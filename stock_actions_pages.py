@@ -352,7 +352,7 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
         cap = A4._caption(W, f"Order these from VFL this week: {len(top)} lines, {int(sum(r['qty'] for r in top)):,} pcs, "
                              "the pieces worth most first",
                           "Pieces you sold 2+ of in 30 days, have none left, and no store in your city can spare. Sold 3+: order "
-                          "what you sold, less what is already coming from our stores · sold 2: order 1. Other sizes on hand = this "
+                          "what you sold (at most 4), less what is already coming from our stores · sold 2: order 1. Other sizes on hand = this "
                           "design in its other sizes; you have none in this size. Raise as a VFL request or order the exact piece. Waiting for next "
                           f"Monday: {len(rest):,} lines, {int(sum(float(r['qty']) for r in rest)):,} pcs.")
         spec = [("design", "text", "DESIGN"), ("colour", "text", "COLOUR"), ("size", "text", "SIZE"),
