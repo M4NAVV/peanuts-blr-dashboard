@@ -344,7 +344,8 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
         out.append((daily, "today's list"))
     ref = st.get("refill") or []
     if ref and is_monday_pack(asof):
-        top, rest = ref[:ORDER_LINES], ref[ORDER_LINES:]
+        n_ord = int(st.get("order_lines") or ORDER_LINES)  # ★ 18 Dec (Manav #35): Grand + Jayanagar trial 60 lines, others 20
+        top, rest = ref[:n_ord], ref[n_ord:]
         rows = [{"design": r["design"], "colour": (str(r.get("colour") or "").split("-", 1)[-1].strip().title() or "–"),
                  "size": r.get("size") or "–", "qty": float(r["qty"]), "sold": float(r["sold30"]),
                  "coming": float(r.get("coming") or 0), "oh": float(r.get("design_onhand") or 0)} for r in top]
