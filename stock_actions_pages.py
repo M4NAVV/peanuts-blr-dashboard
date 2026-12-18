@@ -341,14 +341,16 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
         top, rest = ref[:ORDER_LINES], ref[ORDER_LINES:]
         rows = [{"design": r["design"], "colour": (str(r.get("colour") or "").split("-", 1)[-1].strip().title() or "–"),
                  "size": r.get("size") or "–", "qty": float(r["qty"]), "sold": float(r["sold30"]),
-                 "oh": float(r.get("design_onhand") or 0)} for r in top]
+                 "coming": float(r.get("coming") or 0), "oh": float(r.get("design_onhand") or 0)} for r in top]
         cap = A4._caption(W, f"Order these from VFL this week: {len(top)} lines, {int(sum(r['qty'] for r in top)):,} pcs, "
                              "the pieces worth most first",
                           "Pieces you sold 2+ of in 30 days, have none left, and no store in your city can spare. Sold 3+: order "
-                          "what you sold · sold 2: order 1. Raise as a VFL request or order the exact piece. Waiting for next "
+                          "what you sold, less what is already coming from our stores · sold 2: order 1. Other sizes on hand = this "
+                          "design in its other sizes; you have none in this size. Raise as a VFL request or order the exact piece. Waiting for next "
                           f"Monday: {len(rest):,} lines, {int(sum(float(r['qty']) for r in rest)):,} pcs.")
         tbl = FADM.table_image(rows, [("design", "text", "DESIGN"), ("colour", "text", "COLOUR"), ("size", "text", "SIZE"),
-                                      ("qty", "int", "ORDER (PCS)"), ("sold", "int", "SOLD (30 DAYS)"),
-                                      ("oh", "int", "ON HAND, THIS DESIGN")], W, font_px=font_px, spread_numbers=True)
+                                      ("sold", "int", "SOLD (30 DAYS)"), ("coming", "int", "COMING FROM OUR STORES"),
+                                      ("qty", "int", "ORDER (PCS)"), ("oh", "int", "OTHER SIZES ON HAND")],
+                               W, font_px=font_px, spread_numbers=True)
         out.append(([cap, tbl], f"Monday order from VFL · stock as of the {asof:%d %b} close"))
     return [page(k + 1, len(out), bl, sub) for k, (bl, sub) in enumerate(out)]
