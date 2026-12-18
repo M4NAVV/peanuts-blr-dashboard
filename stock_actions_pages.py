@@ -123,7 +123,7 @@ def sections(st, names):
         out.append(("D · Coming to you", "our other stores have been asked to send you these (your customers bought "
                     "this design) — check them in when they arrive",
                     [("from", "text", "FROM"), ("piece", "text", PIECE_HEAD), ("n", "int", "PCS")], rows))
-    # E · push on the floor: off for now (Manav 17 Dec 09:12 — not in his order for the 50)
+    # E · push on the floor: drawn by the version-3 pages (_v3_pages) after the 50 (Manav 18 Dec, approval #27)
     return out
 
 
@@ -354,6 +354,25 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                 ("sold", "int", "SOLD (30 DAYS)"), ("coming", "int", "COMING FROM OUR STORES"),
                 ("qty", "int", "ORDER (PCS)"), ("oh", "int", "OTHER SIZES ON HAND")]
         out.append(("flow", cap, spec, rows, "Monday order from VFL"))
+    # ★ 18 Dec 2026 (Manav, approval #27 "go with b"): PUSH ON THE FLOOR back on, every store, as its own section AFTER
+    # the daily 50 (the 50 untouched): up to 20 of the store's highest-value dead pieces (120+ days, unsold since arrival,
+    # no home elsewhere, no VFL request) — the engine's kind 4. A piece that sells drops off the next night. Pieces only,
+    # no rupees on a manager's page (11 Dec).
+    push = st.get("push") or []
+    if push:
+        prow = []
+        for i, t in enumerate(sorted(push, key=lambda t: t.get("list_rank") or 0)[:20], 1):
+            f = t.get("facts") or {}
+            prow.append({"i": i, "piece": _piece(f), "bar": t.get("barcode") or "", "days": int(f.get("days") or 0),
+                         "n": float(t["pcs"]), "do": "Mannequin or window" if i <= 5 else ("Front rack" if i <= 12 else "Brief the team")})
+        pcap = A4._caption(W, f"Push on the floor: {len(prow)} lines, {int(sum(r['n'] for r in prow)):,} pcs — your oldest unsold "
+                              "pieces worth most, with no better home",
+                           "Not part of today's 50. Unsold here since they arrived (120+ days); no other store of ours sells "
+                           "them and VFL has not asked for them. Put them where customers see them first; a piece that sells "
+                           "drops off this list the next night.")
+        out.append(("flow", pcap, [("i", "int", "#"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
+                                   ("days", "int", "DAYS IN STORE"), ("n", "int", "PCS"), ("do", "text", "DO THIS")],
+                    prow, "Push on the floor"))
     return _flow(out, page, W, font_px, room, asof)
 
 
