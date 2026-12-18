@@ -225,6 +225,8 @@ def _do(t):
         return "Send back to VFL", "VFL", f"{f.get('why') or 'Non-moving'} · {t.get('request_no')} · {_when(f.get('late'))}"
     if k == 3:
         return "Send to our store", t.get("to_name"), f"unsold here {int(f.get('days') or 0)} days · design sells there"
+    if k == 4:   # OPTION only (his 09:12: push list off) — shown when the engine's push_fill is on
+        return "Push on the floor", "–", f"unsold here {int(f.get('days') or 0)} days · front rail / mannequin / tell the team"
     if k == 5:
         return "Send to our store", t.get("to_name"), f"sells there: {int(float(f.get('b_sold') or 0))} sold in 30 days, none left"
     return "VFL transfer", _place(t.get("to_name")), f"{t.get('request_no')} · {_when(f.get('late'))}"
@@ -305,7 +307,7 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                          "why": why, "n": float(t["pcs"])})
         how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs (50 a day at most). On this list: VFL returns "
                              f"{pcs(today, (1,))} · moves to our stores {pcs(today, (3, 5))} (fast sellers {pcs(today, (5,))}) · "
-                             f"VFL transfers {pcs(today, (2,))} pcs",
+                             f"VFL transfers {pcs(today, (2,))} pcs" + (f" · push on the floor {pcs(today, (4,))} pcs" if pcs(today, (4,)) else ""),
                           f"Waiting after today's list: VFL returns {pcs(rest_n, (1,))} · moves to our stores {pcs(rest_n, (3, 5))} · "
                           f"VFL transfers {pcs(rest_n, (2,))} pcs; they come onto this page as today's go. Each night's stock "
                           "list closes every piece that has left the store, with no ticking; a piece not sent stays on the list.")
