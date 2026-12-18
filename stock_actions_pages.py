@@ -310,6 +310,10 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                           f"VFL transfers {pcs(rest_n, (2,))} pcs; they come onto this page as today's go. Each night's stock "
                           "list closes every piece that has left the store, with no ticking; a piece not sent stays on the list.")
         blocks = [how]
+        if st.get("moves_blocked") and not any(t["kind"] in (3, 5) for t in today):
+            blocks.append(A4._caption(W, "Moves to our stores: none today — no store in your city can take these today",
+                                      f"{int(float(st['moves_blocked'])):,} pcs wait; each store takes at most 20 moved pieces a day, "
+                                      "shared fairly between the stores sending"))
         if rows:
             blocks.append(FADM.table_image(rows, [("i", "int", "#"), ("do", "text", "DO THIS"), ("piece", "text", PIECE_HEAD),
                                                   ("bar", "text", "BARCODE"), ("to", "text", "SEND TO"), ("why", "text", "WHY"),
