@@ -456,7 +456,14 @@ def portfolio_metrics(pf, asof, basis_label="", region=None) -> dict:
     # does the year finish", so under the trial it stands on the measured
     # twelve months wherever a store has them. See yearend.py.
     import yearend as _YE
-    proj = sum(v.get("year_end", v["proj_ytd"]) for v in mets.values())
+    # ★ A STORE UNDER A MONTH OLD IS NOT PROJECTED (Manav, 18 Dec, approval #28: "the AECS year-end shown as —
+    # until a month of sales"). Two days of Aecs became Rs 1.81 Cr. Its year end, and the floor its throughput
+    # divides by, wait until it has 30 days of trading; a page with only such stores shows "—".
+    _first = pf[pf["sales"] > 0].groupby("code")["date"].min()
+    young = {int(c) for c, d in _first.items() if d > asof - pd.Timedelta(days=30)}
+    _proj_codes = [c for c in mets if int(c) not in young]
+    proj = sum(mets[c].get("year_end", mets[c]["proj_ytd"]) for c in _proj_codes)
+    n_young = sum(1 for c in mets if int(c) in young)
     if _YE.enabled():
         # ★ BOTH SIDES OF THE FRACTION OR NEITHER — see stitched_ly_full. With
         # only the top stitched this tile read +108% where it is +0.5%.
@@ -480,7 +487,7 @@ def portfolio_metrics(pf, asof, basis_label="", region=None) -> dict:
     # nothing. Every open store has a figure today, so this moves no number —
     # it bites the day a store opens before the master's CARPET cell is filled,
     # which is the normal order of events.
-    measured = {c for c in open_codes if (carpet_map.get(c) or 0) > 0}
+    measured = {c for c in open_codes if (carpet_map.get(c) or 0) > 0 and c not in young}
     area = float(sum(carpet_map[c] for c in measured))
     # ★ The throughput tile divides the SAME year-end figure the tile above it
     # shows by the floor it was earned on. Left on `proj_ytd` under the trial
@@ -638,11 +645,14 @@ def portfolio_metrics(pf, asof, basis_label="", region=None) -> dict:
                       _pct(_growth(d_ty, d_wday))) if _d_open else
                      (f"vs {asof - pd.Timedelta(days=364):%a %d %b}", "—"))},
             {"label": "Year end" if _YE.enabled() else "Projected year",
-             "value": f"Rs {_cr(proj)} Cr",
-             "sub": f"last full year Rs {_cr(ly_full)} Cr",
+             "value": f"Rs {_cr(proj)} Cr" if _proj_codes else "—",
+             "sub": (f"last full year Rs {_cr(ly_full)} Cr" if _proj_codes
+                     else "under a month of sales"),
              "rows": [("Trailing 12m", "where a store has one")
-                      if _YE.enabled() else ("Run-rate", "x365 op-days")],
-             "key": ("Implied", _pct(_growth(proj, ly_full)))},
+                      if _YE.enabled() else ("Run-rate", "x365 op-days")]
+                     + ([("New, not projected", f"{n_young} store" + ("s" if n_young > 1 else ""))]
+                        if n_young and _proj_codes else []),
+             "key": ("Implied", _pct(_growth(proj, ly_full)) if _proj_codes else "—")},
             # ★ A PERIOD'S TWO HALVES STAY ON ONE LINE (Manav, 29 Aug — he read
             # this tile as saying up and down were swapped). The year used to
             # print "3 up" on its row and its "5 down" ALONE under the ruled
