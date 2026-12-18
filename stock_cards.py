@@ -158,9 +158,112 @@ def _a4(im):
     return page
 
 
+# ★ 17 Dec 2026 (Manav 15:50, approved as sampled 16:50 "scorecard looks good"): the WEEKLY scorecard for the fast-seller
+# moves and the Monday orders — directors only, never the store pack. Rows come ready-made from the engine
+# (stock_actions.export_vfl15 → "scorecard": every kind-5 move and kind-6 order line of the last 6 weeks with its dates).
+STOP_RATE, BACKTEST_RATE, BACKTEST_STAYED = 0.35, 0.58, 0.24
+
+
+def measure(moves, orders, end):
+    """Per store: moves listed / left / sitting 3+ days (sender), arrived / days in transit / sold within 14 days / left
+    but not arrived 7+ days (receiver); Monday order lines listed / arrived / sold within 14 days of arriving. 'Sold within
+    14 days' counts only pieces that arrived 14+ days ago (no early-sale bias)."""
+    import datetime as dt
+
+    def d(x):
+        return dt.date.fromisoformat(str(x)[:10]) if x else None
+    f = collections.defaultdict(collections.Counter)
+    for m in moves:
+        s, t = f[m["frm"]], f[m["to"]]
+        a, sent, arr, sold = d(m["assigned_on"]), d(m.get("sent_on")), d(m.get("arrived_on")), d(m.get("sold_on"))
+        s["listed"] += m["pcs"]
+        if sent and sent <= end:
+            s["left"] += m["pcs"]
+        elif (end - a).days >= 3:
+            s["sitting"] += m["pcs"]
+        if arr and arr <= end and sent:
+            t["arrived"] += m["pcs"]
+            t["transit_days"] += max((arr - sent).days, 0) * m["pcs"]
+            if (end - arr).days >= 14:
+                t["due14"] += m["pcs"]
+                if sold and (sold - arr).days <= 14:
+                    t["sold14"] += m["pcs"]
+        elif sent and sent <= end and (end - sent).days > 7:
+            t["lost"] += m["pcs"]
+    for o in orders:
+        t = f[o["store"]]
+        t["o_listed"] += 1
+        arr, sold = d(o.get("arrived_on")), d(o.get("sold_on"))
+        if arr and arr <= end:
+            t["o_arrived"] += 1
+            if (end - arr).days >= 14:
+                t["o_due"] += 1
+                if sold and (sold - arr).days <= 14:
+                    t["o_sold"] += 1
+    return f
+
+
+def cards_scorecard(sc, coverage, asof):
+    import house_card as HC
+    end = pd.Timestamp(asof).date()
+    f = measure(sc.get("moves") or [], sc.get("orders") or [], end)
+    stores = [(c["store_code"], c["store"], c["region"]) for c in coverage]
+    n = lambda v: f"{int(v):,}" if v else D
+
+    def pct(a, b):
+        return f"{100 * a / b:.0f}%" if b else D
+
+    def mv(x, k):
+        red = {6} if x.get("due14") and x.get("sold14", 0) / x["due14"] < STOP_RATE else set()
+        return [k, n(x.get("listed")), n(x.get("left")), n(x.get("sitting")), n(x.get("arrived")),
+                (f"{x['transit_days'] / x['arrived']:.1f}" if x.get("arrived") else D), pct(x.get("sold14", 0), x.get("due14", 0)),
+                n(x.get("lost"))], red
+
+    def od(x, k):
+        return [k, n(x.get("o_listed")), n(x.get("o_arrived")), pct(x.get("o_arrived", 0), x.get("o_listed", 0)),
+                pct(x.get("o_sold", 0), x.get("o_due", 0))], set()
+    r1, o = SR._banded(stores, lambda c: dict(f.get(c, {})), mv)
+    r2, oo = SR._banded(stores, lambda c: dict(f.get(c, {})), od)
+    g1 = HC.grid([("Store", "l"), ("Moves listed (sending, pcs)", "r"), ("Left the store", "r"), ("Sitting 3+ days", "r"),
+                  ("Arrived here (pcs)", "r"), ("Days in transit (avg)", "r"), ("Sold within 14 days", "r"),
+                  ("Left, not arrived 7+ days", "r")], r1, dense=True)
+    g2 = HC.grid([("Store", "l"), ("Order lines listed", "r"), ("Arrived (goods in)", "r"), ("Share arrived", "r"),
+                  ("Sold within 14 days of arriving", "r")], r2, dense=True)
+    rate = o.get("sold14", 0) / o["due14"] if o.get("due14") else None
+    stop = (f"<div style='font-size:20px;margin:2px 0 8px'><b>Stop rule:</b> after 4 weeks, if moved pieces sell under 35% within "
+            f"14 days, we pause the moves and rethink. The backtest said {BACKTEST_RATE:.0%} (and {BACKTEST_STAYED:.0%} if the piece "
+            f"had stayed put). This week: <b>{pct(o.get('sold14', 0), o.get('due14', 0))}</b>.</div>")
+    note = ("Left the store = the sender's stock list shows it gone · arrived = the receiver's own stock list or goods-in shows "
+            "it · sold within 14 days counts only pieces that arrived 14+ days ago · sitting = on the sender's list 3+ days and "
+            "not sent · a Monday order line arrived = goods-in shows the piece at that store · VFL stores · red ink = under the "
+            "35% stop line · – = nothing yet (the first sold-within-14-days figures come about 2 weeks after release)")
+    when = ("Week to", f"{end:%d.%m.%Y}")
+    return [HC.card("VFL 15 · Scorecard", "Fast-seller moves — did they work?", when,
+                    [("Moved pieces sold within 14 days", pct(o.get("sold14", 0), o.get("due14", 0)), bool(rate is not None and rate < STOP_RATE)),
+                     ("Pieces listed", n(o.get("listed"))), ("Arrived", n(o.get("arrived"))),
+                     ("Monday order sold within 14 days", pct(oo.get("o_sold", 0), oo.get("o_due", 0)))], stop + g1, note, WIDTH),
+            HC.card("VFL 15 · Scorecard", "Monday orders from VFL — did they sell?", when,
+                    [("Order lines listed", n(oo.get("o_listed"))), ("Arrived (goods in)", n(oo.get("o_arrived"))),
+                     ("Share arrived", pct(oo.get("o_arrived", 0), oo.get("o_listed", 0))),
+                     ("Sold within 14 days of arriving", pct(oo.get("o_sold", 0), oo.get("o_due", 0)))], g2, note, WIDTH)]
+
+
+def scorecard_week(asof):
+    """Weekly: the scorecard rides in the Monday pack (the Sunday close); STOCK_MONDAY=1/0 forces it for samples."""
+    import os
+    v = os.environ.get("STOCK_MONDAY", "").strip()
+    if v in ("1", "0"):
+        return v == "1"
+    return (pd.Timestamp(asof) + pd.Timedelta(days=1)).weekday() == 0
+
+
 def build_cards(data, asof):
-    return [card_dead(data["dead"], data["coverage"], asof),
-            card_transfers(data["transfers"], data["dead"], data["coverage"], asof)]
+    cards = [card_dead(data["dead"], data["coverage"], asof),
+             card_transfers(data["transfers"], data["dead"], data["coverage"], asof)]
+    sc = data.get("scorecard")
+    if isinstance(sc, dict) and "error" not in sc and (sc.get("moves") or sc.get("orders")) and scorecard_week(asof):
+        cards += cards_scorecard(sc, data["coverage"], asof)
+    return cards
 
 
 def build_pdf(data, asof, basis_label: str = "") -> tuple[str, bytes]:

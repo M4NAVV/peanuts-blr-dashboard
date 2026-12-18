@@ -286,7 +286,10 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     asof = pd.Timestamp(st.get("as_of") or rec.get("day"))
     q, inc, na = st.get("queue") or [], st.get("coming") or [], st.get("not_arrived") or []
     room = A4.PAGE_H - 2 * A4.PRINT_MARGIN - 260
-    today_all, rest = _pick(q)
+    if "today_n" in st:                                  # the engine already chose today's list (its version B shares)
+        today_all, rest = q[: int(st["today_n"])], q[int(st["today_n"]):]
+    else:                                                # a sample record: choose here
+        today_all, rest = _pick(q)
 
     def pcs(ts, kinds):
         return int(sum(float(t["pcs"]) for t in ts if t["kind"] in kinds))
@@ -300,7 +303,7 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
             do, to, why = _do(t)
             rows.append({"i": i, "do": do, "piece": _piece(t["facts"]), "bar": t.get("barcode") or "", "to": to,
                          "why": why, "n": float(t["pcs"])})
-        how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs. On this list: VFL returns "
+        how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs (50 a day at most). On this list: VFL returns "
                              f"{pcs(today, (1,))} · moves to our stores {pcs(today, (3, 5))} (fast sellers {pcs(today, (5,))}) · "
                              f"VFL transfers {pcs(today, (2,))} pcs",
                           f"Waiting after today's list: VFL returns {pcs(rest_n, (1,))} · moves to our stores {pcs(rest_n, (3, 5))} · "
