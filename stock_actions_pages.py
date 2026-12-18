@@ -26,6 +26,13 @@ PIECE_HEAD = "PIECE (DESIGN · COLOUR · SIZE)"
 
 def load(prefix="stock_tasks_"):
     """The newest <prefix><day>.json (default stock_tasks_; VFL 15 reads vfl15_stock_), or an Exception saying why it could not be read (the page says so)."""
+    local = os.environ.get("STOCK_TASKS_FILE", "").strip()   # a local record (samples / dry runs) instead of Drive
+    if local:
+        try:
+            with open(local) as fh:
+                return json.load(fh)
+        except Exception as e:
+            return e
     try:
         from google.oauth2 import service_account
         from googleapiclient.discovery import build
@@ -143,6 +150,8 @@ def pages(rec, code, store, names=None, font_px: int = 30):
     st = (rec.get("stores") or {}).get(str(code))
     if not st:
         return []
+    if "queue" in st:                                      # ★ 17 Dec 15:10 record: one daily page (+ Monday order)
+        return _v3_pages(rec, st, store, names, page, W, font_px)
     asof = pd.Timestamp(st.get("as_of") or rec.get("day"))
     open_ = st.get("open") or {}
     today = sum(float(t["pcs"]) for t in st.get("batch") or [])
@@ -199,3 +208,97 @@ def pages(rec, code, store, names=None, font_px: int = 30):
     if pages_:
         pages_[0] = [how] + pages_[0]
     return [page(k + 1, len(pages_), bl, sub) for k, bl in enumerate(pages_)]
+
+
+# ★ 17 Dec 2026 (Manav 15:10): "we only give them the best, and limited work that they can follow and complete everyday".
+# The record carries the store's FULL queue in order (1 VFL returns late-first → 3 dead pieces to our stores → 5 fast
+# sellers to our stores, by expected gain → 2 VFL transfers); the manager gets ONE page a day (the top ~30 lines, never a
+# second page) and, in the Monday pack, ONE "order these from VFL" page (top 20 by expected gain). The rest waits and rolls
+# in as pieces leave; each page says how many are left. Full lists stay in the back office (VFL 15).
+DAILY_LINES, ORDER_LINES, COMING_TOP = 30, 20, 5
+
+
+def _do(t):
+    k, f = t["kind"], t["facts"]
+    if k == 1:
+        return "Send back to VFL", "VFL", f"{f.get('why') or 'Non-moving'} · {t.get('request_no')} · {_when(f.get('late'))}"
+    if k == 3:
+        return "Send to our store", t.get("to_name"), f"unsold here {int(f.get('days') or 0)} days · design sells there"
+    if k == 5:
+        return "Send to our store", t.get("to_name"), f"sells there: {int(float(f.get('b_sold') or 0))} sold in 30 days, none left"
+    return "VFL transfer", _short(t.get("to_name")), f"{t.get('request_no')} · {_when(f.get('late'))}"
+
+
+def is_monday_pack(asof):
+    """The pack built on a close is read the next morning: the order page goes in the pack that lands on a Monday."""
+    if os.environ.get("STOCK_MONDAY", "").strip() in ("1", "0"):
+        return os.environ["STOCK_MONDAY"].strip() == "1"
+    return (pd.Timestamp(asof) + pd.Timedelta(days=1)).weekday() == 0
+
+
+def _fits(blocks, room):
+    return sum(b.height + 30 for b in blocks) <= room
+
+
+def _v3_pages(rec, st, store, names, page, W, font_px):
+    import festive_admin as FADM
+    import snapshots_a4 as A4
+    asof = pd.Timestamp(st.get("as_of") or rec.get("day"))
+    q, inc, na = st.get("queue") or [], st.get("coming") or [], st.get("not_arrived") or []
+    room = A4.PAGE_H - 2 * A4.PRINT_MARGIN - 260
+    daily = None
+    for n in range(DAILY_LINES, 4, -2):                      # never a second page: fewer lines if they don't fit
+        today, rest = q[:n], q[n:]
+        rows = []
+        for i, t in enumerate(today, 1):
+            do, to, why = _do(t)
+            rows.append({"i": i, "do": do, "piece": _piece(t["facts"]), "bar": t.get("barcode") or "", "to": to,
+                         "why": why, "n": float(t["pcs"])})
+        left = {"returns to VFL": sum(float(t["pcs"]) for t in rest if t["kind"] == 1),
+                "moves to our stores": sum(float(t["pcs"]) for t in rest if t["kind"] in (3, 5)),
+                "VFL transfers": sum(float(t["pcs"]) for t in rest if t["kind"] == 2)}
+        how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs, in this order: 1 VFL returns · "
+                             "2 the moves to our stores worth most · 3 VFL transfers",
+                          "Still waiting (they come onto this page as today's go): "
+                          + " · ".join(f"{k} {int(v):,} pcs" for k, v in left.items())
+                          + ". Each night's stock list closes every piece that has left the store, with no ticking; a piece "
+                            "not sent stays at the top.")
+        blocks = [how]
+        if rows:
+            blocks.append(FADM.table_image(rows, [("i", "int", "#"), ("do", "text", "DO THIS"), ("piece", "text", PIECE_HEAD),
+                                                  ("bar", "text", "BARCODE"), ("to", "text", "SEND TO"), ("why", "text", "WHY"),
+                                                  ("n", "int", "PCS")], W, font_px=font_px, spread_numbers=True))
+        if na:
+            blocks.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
+                                      "check the goods inward; if they are not in the store, tell the office"))
+        if inc:
+            top = [{"from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]),
+                    "why": f"you sold {int(float(t['facts'].get('b_sold') or 0))} in 30 days", "n": float(t["pcs"])}
+                   for t in inc[:COMING_TOP]]
+            blocks.append(A4._stack([A4._caption(W, f"Coming to you: {int(sum(float(t['pcs']) for t in inc)):,} pcs from our stores",
+                                                 f"the {len(top)} worth most below · check them in and put them out first"),
+                                     FADM.table_image(top, [("from", "text", "FROM"), ("piece", "text", PIECE_HEAD),
+                                                            ("why", "text", "WHY"), ("n", "int", "PCS")],
+                                                      W, font_px=font_px, spread_numbers=True)], gap=8))
+        if _fits(blocks, room):
+            daily = blocks
+            break
+    out = []
+    if daily and (q or inc or na):
+        out.append((daily, f"today's list · stock as of the {asof:%d %b} close"))
+    ref = st.get("refill") or []
+    if ref and is_monday_pack(asof):
+        top, rest = ref[:ORDER_LINES], ref[ORDER_LINES:]
+        rows = [{"design": r["design"], "colour": (str(r.get("colour") or "").split("-", 1)[-1].strip().title() or "–"),
+                 "size": r.get("size") or "–", "qty": float(r["qty"]), "sold": float(r["sold30"]),
+                 "oh": float(r.get("design_onhand") or 0)} for r in top]
+        cap = A4._caption(W, f"Order these from VFL this week: {len(top)} lines, {int(sum(r['qty'] for r in top)):,} pcs, "
+                             "the pieces worth most first",
+                          "Pieces you sold 2+ of in 30 days, have none left, and no store in your city can spare. Sold 3+: order "
+                          "what you sold · sold 2: order 1. Raise as a VFL request or order the exact piece. Waiting for next "
+                          f"Monday: {len(rest):,} lines, {int(sum(float(r['qty']) for r in rest)):,} pcs.")
+        tbl = FADM.table_image(rows, [("design", "text", "DESIGN"), ("colour", "text", "COLOUR"), ("size", "text", "SIZE"),
+                                      ("qty", "int", "ORDER (PCS)"), ("sold", "int", "SOLD (30 DAYS)"),
+                                      ("oh", "int", "ON HAND, THIS DESIGN")], W, font_px=font_px, spread_numbers=True)
+        out.append(([cap, tbl], f"Monday order from VFL · stock as of the {asof:%d %b} close"))
+    return [page(k + 1, len(out), bl, sub) for k, (bl, sub) in enumerate(out)]
