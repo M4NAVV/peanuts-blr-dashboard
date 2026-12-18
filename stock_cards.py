@@ -85,9 +85,10 @@ def card_transfers(tr, dead, coverage, asof):
     aged = collections.defaultdict(float)
     for r in dead:
         aged[r["store_code"]] += _f(r["qty"])
-    by = collections.defaultdict(lambda: {"pcs": 0.0, "val": 0.0, "to": collections.Counter()})
+    # ★ 18 Dec 2026 (Manav #43): fast-seller moves (kind 5) beside the dead-stock moves (kind 3); old records = kind 3
+    by = collections.defaultdict(lambda: {"pcs": 0.0, "fast": 0.0, "val": 0.0, "to": collections.Counter()})
     for (a, _i), r in best.items():
-        by[a]["pcs"] += _f(r["qty"])
+        by[a]["fast" if int(r.get("kind") or 3) == 5 else "pcs"] += _f(r["qty"])
         by[a]["val"] += _f(r["value"])
         by[a]["to"][r["to_store"]] += _f(r["qty"])
 
@@ -96,27 +97,29 @@ def card_transfers(tr, dead, coverage, asof):
     def fig(code):
         if not cov[code]["with_dates"]:
             return {"has": 0}
-        f = by.get(code, {"pcs": 0.0, "val": 0.0, "to": collections.Counter()})
+        f = by.get(code, {"pcs": 0.0, "fast": 0.0, "val": 0.0, "to": collections.Counter()})
         tops[cov[code]["store"]] = ", ".join(f"{k} {int(v)}" for k, v in f["to"].most_common(3))   # text: kept out of the sums
-        return {"has": 1, "aged": aged.get(code, 0.0), "pcs": f["pcs"], "val": f["val"]}
+        return {"has": 1, "aged": aged.get(code, 0.0), "pcs": f["pcs"], "fast": f["fast"], "val": f["val"]}
 
     def vals(f, name):
         if not f.get("has"):
-            return [name, D, D, D, D, D], set()
-        return [name, SR._z(f.get("aged")), SR._z(f.get("pcs")), SR._m(f.get("val")), _pct(f.get("pcs", 0), f.get("aged", 0)),
-                tops.get(name) or D], set()
+            return [name, D, D, D, D, D, D], set()
+        return [name, SR._z(f.get("aged")), SR._z(f.get("pcs")), SR._z(f.get("fast")), SR._m(f.get("val")),
+                _pct(f.get("pcs", 0), f.get("aged", 0)), tops.get(name) or D], set()
     rows, o = SR._banded(stores, fig, vals)
-    rows = [dict(r, vals=r["vals"][:5] + [D]) if r["kind"] in ("sub", "grand") else r for r in rows]
-    cols = [("Store", "l"), ("Dead (pcs)", "r"), ("With a better home (pcs)", "r"), ("Value (MRP)", "r"), ("Share of dead", "r"),
-            ("Most to", "L")]
-    tiles = [("Pieces to move", SR._z(o.get("pcs"))), ("Value (MRP)", SR._m(o.get("val"))),
-             ("Share of dead stock", _pct(o.get("pcs", 0), o.get("aged", 0)))]
-    return HC.card("VFL 15 · Transfers", "Dead stock with a better home in the same city", SR._when(asof), tiles,
+    rows = [dict(r, vals=r["vals"][:6] + [D]) if r["kind"] in ("sub", "grand") else r for r in rows]
+    cols = [("Store", "l"), ("Dead (pcs)", "r"), ("Dead stock with a better home (pcs)", "r"), ("Fast sellers to move (pcs)", "r"),
+            ("Value of both (MRP)", "r"), ("Share of dead", "r"), ("Most to (both kinds)", "L")]
+    tiles = [("Dead-stock pieces to move", SR._z(o.get("pcs"))), ("Fast sellers to move", SR._z(o.get("fast"))),
+             ("Value of both (MRP)", SR._m(o.get("val"))), ("Share of dead stock", _pct(o.get("pcs", 0), o.get("aged", 0)))]
+    return HC.card("VFL 15 · Transfers", "Moves to a better home in the same city", SR._when(asof), tiles,
                    HC.grid(cols, rows, dense=True),
                    f"Dead = {DEAD_DAYS}+ days with no sale since it arrived · a better home = another of our VFL stores in the same city "
                    "that sold 2+ of the same design (any size) in the last 30 days and holds none of it in that size · pieces VFL "
                    "has asked back are left out (they go to VFL first) · the same rule as the managers' daily list · each piece "
-                   "counted once, at its best home (the store that sold most of the design) · '–' = the store does not send "
+                   "counted once, at its best home (the store that sold most of the design) · fast sellers = a piece a store "
+                   "in the city sold 2+ of in 30 days and has none of, from a store with one to spare (all that qualify; the "
+                   "daily lists take up to 20 a day per receiving store) · '–' = the store does not send "
                    "arrival dates yet · the piece lists are in each manager's own pack (stock actions)", SR.WIDTH)
 
 
