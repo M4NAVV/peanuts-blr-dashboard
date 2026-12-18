@@ -991,8 +991,19 @@ def build(pf, pf_all, asof, basis_label="", vfl_df=None, on_step=None):
         snaps = [(None, "Executive Snapshot")]
         for r in ES.regions_of(pf_snap):
             snaps.append((r, f"Executive Snapshot · {r}"))
+        # ★ SEVEN SNAPSHOTS (Manav, 18 Dec 14:45, on OVR 1 17-12-2026): "after the current 3, it will be East and NE
+        # VFL, east and NE NON VFL, south vfl, south non vfl". Same page, same builder; only the store set is filtered
+        # (is_vfl from the store master), so every box describes that set alone. A set with no stores gets no page.
+        _split = []
+        for r in ES.regions_of(pf_snap):
+            for _flag, _lab in ((True, "VFL"), (False, "Non VFL")):
+                _split.append(((r, _flag), f"Executive Snapshot · {r} · {_lab}"))
+        snaps = snaps + _split
         snap_pages = []
         for r, sec in snaps:
+            _vflag = None
+            if isinstance(r, tuple):
+                r, _vflag = r
             src = pf_snap
             # A region the portfolio feed has no last year for (South, taken over
             # 19 Apr 2026) is built from the VFL feed instead, which keeps the
@@ -1008,9 +1019,14 @@ def build(pf, pf_all, asof, basis_label="", vfl_df=None, on_step=None):
                     nv = pf_snap[(pf_snap["region"] == r) & ~pf_snap["is_vfl"].astype(bool)]
                     src = pd.concat([_v, nv[[c for c in nv.columns if c in _v.columns]]], ignore_index=True) \
                         if len(nv) else _v
-            snap_pages.append((sec, ES.content(
-                ES.portfolio_metrics(src, asof, basis_label, region=r),
-                tbl_w, tbl_h)))
+            if _vflag is not None:
+                src = src[src["is_vfl"].fillna(False).astype(bool) == _vflag]
+                if not len(src[src["region"] == r]):
+                    continue          # no stores in this set → no page
+            _m = ES.portfolio_metrics(src, asof, basis_label, region=r)
+            if _vflag is not None:
+                _m["subtitle"] += "  ·  " + ("VFL" if _vflag else "Non VFL")
+            snap_pages.append((sec, ES.content(_m, tbl_w, tbl_h)))
         contents = snap_pages + contents
 
         # uniform page width = widest content + frame + margins; uniform height
