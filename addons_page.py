@@ -131,7 +131,7 @@ def credited(outfits, x, a, q, rate) -> bool:
 
 
 def launch() -> pd.Timestamp:
-    """The day the page went live — the tracker's 'when we started'. From addons_meta.json beside the CSVs if set."""
+    """The day the page went live — the tracker's start. From addons_meta.json beside the CSVs if set."""
     import json
     f = os.path.join(data_dir(), "addons_meta.json")
     try:
@@ -146,7 +146,7 @@ def snapshots_path() -> str:
 
 
 def snapshots() -> pd.DataFrame:
-    cols = ["week_end", "code", "anchor", "addon", "rate4", "bills4", "baseline", "target"]
+    cols = ["week_end", "code", "anchor", "addon", "rate4", "bills4", "start_rate", "target"]
     try:
         t = pd.read_csv(snapshots_path(), parse_dates=["week_end"])
         return t[cols]
@@ -236,6 +236,11 @@ def snapshot_rows(L, df, asof) -> pd.DataFrame:
     m = L.load_store_master()
     m = m[m["code"].astype(str).str.strip() != "nan"]
     name = dict(zip(m["code"].astype(str).str.strip().astype(float).astype(int), m["tableau_name"]))
+    try:
+        st = pd.read_csv(start_path())
+        began = {(c, a, x): r for c, a, x, r in zip(st.code, st.anchor, st.addon, st.start_rate)}
+    except Exception:
+        began = {}
     rows = []
     for code in sorted(P.code.unique()):
         if code not in name:
@@ -248,7 +253,7 @@ def snapshot_rows(L, df, asof) -> pd.DataFrame:
         for r in g.itertuples():
             n, k = c[(r.anchor, r.addon)]
             rows.append(dict(week_end=end.date().isoformat(), code=int(code), anchor=r.anchor, addon=r.addon,
-                             rate4=round(k / n, 4) if n else None, bills4=n, baseline=round(r.r2, 4),
+                             rate4=round(k / n, 4) if n else None, bills4=n, start_rate=began.get((int(code), r.anchor, r.addon)),
                              target=round(r.tg2, 4)))
     return pd.DataFrame(rows)
 
@@ -265,6 +270,66 @@ def write_snapshot(L, df, asof) -> str:
     path = snapshots_path()
     t.to_csv(path, mode="a", header=not os.path.exists(path), index=False)
     return f"kept week to {end:%d %b}: {len(t)} lines"
+
+
+def start_path() -> str:
+    return os.environ.get("ADDONS_START", "").strip() or os.path.join(data_dir(), "addons_start.csv")
+
+
+def start_window(asof) -> tuple:
+    """AT START = the store's rate on the 28 days ending the day before launch (23 Nov – 20 Dec for a 21 Dec launch),
+    the same window length as LAST 4 WKS, so the two columns differ only by real movement, never by the season.
+    Before launch (samples) the window ends on the pack's own date, so the two columns match."""
+    end = min(pd.Timestamp(asof).normalize(), launch() - pd.Timedelta(days=1))
+    return end - pd.Timedelta(days=LAST_DAYS - 1), end
+
+
+def start_rows(L, df, asof) -> pd.DataFrame:
+    """AT START for every store x frozen line, on start_window(asof)."""
+    first, end = start_window(asof)
+    P, _ = frozen()
+    m = L.load_store_master()
+    m = m[m["code"].astype(str).str.strip() != "nan"]
+    name = dict(zip(m["code"].astype(str).str.strip().astype(float).astype(int), m["tableau_name"]))
+    rows = []
+    for code in sorted(P.code.unique()):
+        g = P[(P.code == code) & (P.prio > 0)]
+        if code not in name or g.empty:
+            continue
+        c = pair_counts(L, _window(L, df, [name[code]], first - pd.Timedelta(days=1), end), list(zip(g.anchor, g.addon)))
+        for r in g.itertuples():
+            n, k = c[(r.anchor, r.addon)]
+            rows.append(dict(code=int(code), anchor=r.anchor, addon=r.addon, start_rate=round(k / n, 4) if n else None,
+                             start_bills=n, window_from=first.date().isoformat(), window_to=end.date().isoformat()))
+    return pd.DataFrame(rows)
+
+
+def freeze_start(L, df, asof) -> str:
+    """Once the feed reaches the day before launch, AT START is computed once and frozen (start_path) until the
+    quarterly reset. Called once per run by the sender; packs only read it."""
+    if pd.Timestamp(asof).normalize() < launch() - pd.Timedelta(days=1):
+        return "before launch: AT START follows the pack's own 28 days"
+    if os.path.exists(start_path()):
+        return "AT START already frozen"
+    t = start_rows(L, df, asof)
+    if t.empty:
+        return "nothing to freeze"
+    t.to_csv(start_path(), index=False)
+    return f"AT START frozen on {t.window_from.iloc[0]} – {t.window_to.iloc[0]}: {len(t)} lines"
+
+
+def at_start(L, df, asof, store, code, pairs) -> dict:
+    """{(anchor, add-on): (outfit bills, hits)} for AT START — the frozen file when it holds this store, else computed."""
+    try:
+        t = pd.read_csv(start_path())
+        t = t[t.code == int(code)]
+        if len(t):
+            return {(a, x): (int(n), round(r * n) if r == r else 0) for a, x, n, r in
+                    zip(t.anchor, t.addon, t.start_bills.fillna(0), t.start_rate)}
+    except Exception:
+        pass
+    first, end = start_window(asof)
+    return pair_counts(L, _window(L, df, [store], first - pd.Timedelta(days=1), end), pairs)
 
 
 def week_end(asof) -> pd.Timestamp:
@@ -386,9 +451,13 @@ def page(L, df, asof, store, code):
     pick = practise(L, df, asof, store, code)
     asof_t = pd.Timestamp(asof)
     d28 = _window(L, df, [store], asof_t - pd.Timedelta(days=LAST_DAYS), asof_t)
-    recent = pair_counts(L, d28, list(zip(lag.anchor, lag.addon)))
-    last4 = [(100 * k / n) if n >= MIN_RECENT else float("nan") for n, k in (recent[(a, x)] for a, x in
-                                                                              zip(lag.anchor, lag.addon))]
+    pairs = list(zip(lag.anchor, lag.addon))
+    recent = pair_counts(L, d28, pairs)
+    last4 = [(100 * k / n) if n >= MIN_RECENT else float("nan") for n, k in (recent[p] for p in pairs)]
+    began = at_start(L, df, asof, store, code, pairs)
+    start = [(100 * began[p][1] / began[p][0]) if began.get(p, (0, 0))[0] >= MIN_RECENT else float("nan")
+             for p in pairs]
+    s_from, s_to = start_window(asof)
     sline = store_line(L, df, asof, store, code)
     import snapshots_a4 as A4
     import salespeople as SP
@@ -402,21 +471,20 @@ def page(L, df, asof, store, code):
         sh.put(A4._heading(W, f"{store} — add-ons: what to offer, who to practise with",
                            f"compared with the top third of {region} stores · a line shows only if the gap was there "
                            f"in both Apr 2025 – Feb 2026 and Mar – Dec 2026"), gap=20)
-        sh.put(SP._band(W, "1 · Offer these more", "your 5 most important add-ons · of every 100 bills with that "
-                        f"outfit, how many also had the add-on · last 4 weeks = 28 days to {asof_t:%d %b} · "
-                        f"when we started = {launch():%d %b %Y}"), gap=12)
+        sh.put(SP._band(W, "1 · Offer these more", "your 5 most important add-ons · all numbers = of every 100 bills "
+                        "with that outfit, how many also had the add-on · last 4 wks = 28 days to "
+                        f"{asof_t:%d %b} · at start = {s_from:%d %b} – {s_to:%d %b}"), gap=12)
         disp = pd.DataFrame({"WHEN A CUSTOMER BUYS": lag.anchor.values, "ALSO OFFER": [short(x) for x in lag.addon],
-                             "LAST 4 WEEKS (OF 100)": [round(v, 1) for v in last4],
-                             "WHEN WE STARTED (OF 100)": (100 * lag.r2).round(1).values,
-                             "TARGET (OF 100)": (100 * lag.tg2).round(1).values})
-        m = PP._measure_table(disp, num=("LAST 4 WEEKS (OF 100)", "WHEN WE STARTED (OF 100)", "TARGET (OF 100)"),
-                              num_dp=1, font_px=26, header_px=23)
+                             "LAST 4 WKS": [round(v, 1) for v in last4],
+                             "AT START": [round(v, 1) for v in start],
+                             "TARGET": (100 * lag.tg2).round(1).values})
+        m = PP._measure_table(disp, num=("LAST 4 WKS", "AT START", "TARGET"), num_dp=1, font_px=26, header_px=23)
         sh.put(PP._render_chunk(A4._widen(m, W), ["data"] * len(disp), list(range(len(disp)))), gap=10)
         notes = []
         if sline:
             notes.append((sline, A4._ft(24)[0], A4.SUB))
-        if any(v != v for v in last4):
-            notes.append((f"— = too few bills (under {MIN_RECENT} with that outfit in the last 4 weeks)",
+        if any(v != v for v in last4 + start):
+            notes.append((f"— = too few bills (under {MIN_RECENT} with that outfit in those 28 days)",
                           A4._ft(21)[0], A4.SUB))
         if notes:
             sh.put(A4._text_block(W, notes), gap=16)

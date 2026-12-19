@@ -141,7 +141,7 @@ def test_the_store_line_waits_eight_weeks(monkeypatch):
 def test_a_line_held_at_target_for_13_weeks_leaves(monkeypatch):
     wk = pd.date_range("2027-01-03", periods=13, freq="W-SUN")
     snaps = pd.DataFrame({"week_end": wk, "code": 107, "anchor": "Sherwani", "addon": "Inside kurta",
-                          "rate4": .52, "bills4": 40, "baseline": .29, "target": .513})
+                          "rate4": .52, "bills4": 40, "start_rate": .29, "target": .513})
     assert AP.held_at_target(107, snaps) == {("Sherwani", "Inside kurta")}
     assert AP.held_at_target(107, snaps.iloc[1:]) == set()                       # 12 weeks: not yet
     dip = snaps.copy(); dip.loc[5, "rate4"] = .40
@@ -161,10 +161,30 @@ def test_the_weekly_snapshot_is_kept_once(monkeypatch, tmp_path):
     f = tmp_path / "addons_weekly.csv"
     monkeypatch.setenv("ADDONS_SNAPSHOTS", str(f))
     rows = pd.DataFrame([dict(week_end="2026-12-20", code=107, anchor="Sherwani", addon="Safa", rate4=.2, bills4=30,
-                              baseline=.18, target=.29)])
+                              start_rate=.18, target=.29)])
     monkeypatch.setattr(AP, "snapshot_rows", lambda L, df, asof: rows)
     assert AP.write_snapshot(None, None, "2026-12-20").startswith("kept week to 20 Dec")
     assert AP.write_snapshot(None, None, "2026-12-22").startswith("week to 20 Dec already kept")
     t = AP.snapshots()
-    assert len(t) == 1 and list(t.columns) == ["week_end", "code", "anchor", "addon", "rate4", "bills4", "baseline",
+    assert len(t) == 1 and list(t.columns) == ["week_end", "code", "anchor", "addon", "rate4", "bills4", "start_rate",
                                                "target"]
+
+
+def test_at_start_is_the_same_28_days_before_launch(monkeypatch):
+    monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-21"))
+    assert AP.start_window("2026-12-18") == (pd.Timestamp("2026-11-21"), pd.Timestamp("2026-12-18"))   # sample
+    assert AP.start_window("2027-01-30") == (pd.Timestamp("2026-11-23"), pd.Timestamp("2026-12-20"))   # after launch
+
+
+def test_at_start_is_frozen_once_and_then_read(monkeypatch, tmp_path):
+    f = tmp_path / "addons_start.csv"
+    monkeypatch.setenv("ADDONS_START", str(f))
+    monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-21"))
+    rows = pd.DataFrame([dict(code=107, anchor="Sherwani", addon="Safa", start_rate=.25, start_bills=40,
+                              window_from="2026-11-23", window_to="2026-12-20")])
+    monkeypatch.setattr(AP, "start_rows", lambda L, df, asof: rows)
+    assert AP.freeze_start(None, None, "2026-12-18").startswith("before launch")
+    assert AP.freeze_start(None, None, "2026-12-20").startswith("AT START frozen on 2026-11-23")
+    assert AP.freeze_start(None, None, "2026-12-27") == "AT START already frozen"
+    got = AP.at_start(None, None, "2027-01-30", "Grand Kamraj Road", 107, [("Sherwani", "Safa")])
+    assert got[("Sherwani", "Safa")] == (40, 10)
