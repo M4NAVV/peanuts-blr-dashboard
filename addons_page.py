@@ -604,8 +604,8 @@ def page(L, df, asof, store, code):
                 "FLOOR": [p['fl'] for p in pick], "NAME": [p['who'] for p in pick],
                 "PRACTISE": [f"Offer {short(p['x']).replace(' (women)', '').lower()} with every {p['a'].lower()}"
                              for p in pick],
-                "NOW": [round(100 * p['rate']) for p in pick], "AIM": [round(100 * p['aim']) for p in pick]})
-            m2 = PP._measure_table(tab, whole=("NOW", "AIM"), font_px=27, header_px=23)
+                "NOW": [round(100 * p['rate'], 1) for p in pick], "AIM": [round(100 * p['aim'], 1) for p in pick]})
+            m2 = PP._measure_table(tab, num=("NOW", "AIM"), num_dp=1, font_px=27, header_px=23)
             sh.put(PP._render_chunk(A4._widen(m2, W), ["data"] * len(tab), list(range(len(tab)))), gap=14)
         sh.put(A4._text_block(W, [("How to use: on Monday, tell each person their one add-on to offer this week. "
                                    "Next week's page shows their new number. Judge over three months, never one week.",
