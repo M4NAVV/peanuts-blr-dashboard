@@ -248,13 +248,15 @@ def snapshot_rows(L, df, asof) -> pd.DataFrame:
         g = P[(P.code == code) & (P.prio > 0)]
         if g.empty:
             continue
-        c = pair_counts(L, _window(L, df, [name[code]], end - pd.Timedelta(days=LAST_DAYS), end),
-                        list(zip(g.anchor, g.addon)))
+        pairs = list(zip(g.anchor, g.addon))
+        c = pair_counts(L, _window(L, df, [name[code]], end - pd.Timedelta(days=LAST_DAYS), end), pairs)
+        tg = region_targets(L, df, g.region.iloc[0], end - pd.Timedelta(days=LAST_DAYS - 1), end, pairs)
         for r in g.itertuples():
             n, k = c[(r.anchor, r.addon)]
+            t = tg[(r.anchor, r.addon)]
             rows.append(dict(week_end=end.date().isoformat(), code=int(code), anchor=r.anchor, addon=r.addon,
                              rate4=round(k / n, 4) if n else None, bills4=n, start_rate=began.get((int(code), r.anchor, r.addon)),
-                             target=round(r.tg2, 4)))
+                             target=None if t != t else round(t, 4)))
     return pd.DataFrame(rows)
 
 
@@ -284,29 +286,60 @@ def start_window(asof) -> tuple:
     return end - pd.Timedelta(days=LAST_DAYS - 1), end
 
 
-def start_rows(L, df, asof) -> pd.DataFrame:
-    """AT START for every store x frozen line, on start_window(asof)."""
-    first, end = start_window(asof)
-    P, _ = frozen()
+def _names(L) -> dict:
     m = L.load_store_master()
     m = m[m["code"].astype(str).str.strip() != "nan"]
-    name = dict(zip(m["code"].astype(str).str.strip().astype(float).astype(int), m["tableau_name"]))
+    return dict(zip(m["code"].astype(str).str.strip().astype(float).astype(int), m["tableau_name"]))
+
+
+_RT: dict = {}
+
+
+def region_targets(L, df, region, first, end, pairs) -> dict:
+    """★ 19 Dec 2026 (Chief's check of v5): TARGET like for like — the region's top third (2/3 quantile, the study's
+    definition) over the SAME days as the number it sits beside, among the region's study stores with 10+ outfit bills
+    there; NaN when fewer than 3 stores qualify. December sells jackets everywhere; a Mar–Dec target beside a December
+    rate reads the season as progress."""
+    key = (region, pd.Timestamp(first), pd.Timestamp(end))
+    P, _ = frozen()
+    name = _names(L)
+    codes = [c for c in P[P.region == region].code.unique() if c in name]
+    have = _RT.setdefault(key, {})
+    need = [p for p in pairs if p not in have]
+    if need:
+        per = [pair_counts(L, _window(L, df, [name[c]], pd.Timestamp(first) - pd.Timedelta(days=1), end), need)
+               for c in codes]
+        for p_ in need:
+            rates = pd.Series([k / n for c in per for (n, k) in [c[p_]] if n >= MIN_RECENT], dtype=float)
+            have[p_] = float(rates.quantile(2 / 3)) if len(rates) >= 3 else float("nan")
+    return {p_: have[p_] for p_ in pairs}
+
+
+def start_rows(L, df, asof) -> pd.DataFrame:
+    """AT START and TARGET AT START for every store x frozen line, both on start_window(asof)."""
+    first, end = start_window(asof)
+    P, _ = frozen()
+    name = _names(L)
     rows = []
     for code in sorted(P.code.unique()):
         g = P[(P.code == code) & (P.prio > 0)]
         if code not in name or g.empty:
             continue
-        c = pair_counts(L, _window(L, df, [name[code]], first - pd.Timedelta(days=1), end), list(zip(g.anchor, g.addon)))
+        pairs = list(zip(g.anchor, g.addon))
+        c = pair_counts(L, _window(L, df, [name[code]], first - pd.Timedelta(days=1), end), pairs)
+        tg = region_targets(L, df, g.region.iloc[0], first, end, pairs)
         for r in g.itertuples():
             n, k = c[(r.anchor, r.addon)]
+            t = tg[(r.anchor, r.addon)]
             rows.append(dict(code=int(code), anchor=r.anchor, addon=r.addon, start_rate=round(k / n, 4) if n else None,
-                             start_bills=n, window_from=first.date().isoformat(), window_to=end.date().isoformat()))
+                             start_bills=n, target_start=None if t != t else round(t, 4),
+                             window_from=first.date().isoformat(), window_to=end.date().isoformat()))
     return pd.DataFrame(rows)
 
 
 def freeze_start(L, df, asof) -> str:
-    """Once the feed reaches the day before launch, AT START is computed once and frozen (start_path) until the
-    quarterly reset. Called once per run by the sender; packs only read it."""
+    """Once the feed reaches the day before launch, AT START, TARGET AT START and the 5 page lines (on_page) are
+    computed once and frozen (start_path) until the quarterly reset. Called once per run by the sender."""
     if pd.Timestamp(asof).normalize() < launch() - pd.Timedelta(days=1):
         return "before launch: AT START follows the pack's own 28 days"
     if os.path.exists(start_path()):
@@ -316,11 +349,9 @@ def freeze_start(L, df, asof) -> str:
         return "nothing to freeze"
     t["on_page"] = False
     for code, g in t.groupby("code"):
-        began = {(a, x): (n, r) for a, x, n, r in zip(g.anchor, g.addon, g.start_bills.fillna(0), g.start_rate)}
-        P, _ = frozen()
-        tg = {(a, x): v for a, x, v in P[P.code == code][["anchor", "addon", "tg2"]].itertuples(index=False)}
-        out = {p for p, (n, r) in began.items() if n >= MIN_RECENT and r == r and r >= tg.get(p, 9)}
-        lag = lines(code, out | held_at_target(code))[0]
+        gone, weak = _judge({(a, x): (n, r, tg) for a, x, n, r, tg in
+                             zip(g.anchor, g.addon, g.start_bills.fillna(0), g.start_rate, g.target_start)})
+        lag = lines(code, gone | held_at_target(code), None, weak)[0]
         on = set(zip(lag.anchor, lag.addon))
         t.loc[g.index, "on_page"] = [(a, x) in on for a, x in zip(g.anchor, g.addon)]
     t.to_csv(start_path(), index=False)
@@ -328,17 +359,22 @@ def freeze_start(L, df, asof) -> str:
 
 
 def at_start(L, df, asof, store, code, pairs) -> dict:
-    """{(anchor, add-on): (outfit bills, hits)} for AT START — the frozen file when it holds this store, else computed."""
+    """{(anchor, add-on): (outfit bills, rate, target at start)} — the frozen file when it holds this store, else
+    computed on start_window(asof)."""
     try:
         t = pd.read_csv(start_path())
         t = t[t.code == int(code)]
         if len(t):
-            return {(a, x): (int(n), round(r * n) if r == r else 0) for a, x, n, r in
-                    zip(t.anchor, t.addon, t.start_bills.fillna(0), t.start_rate)}
+            return {(a, x): (int(n), r, tg) for a, x, n, r, tg in
+                    zip(t.anchor, t.addon, t.start_bills.fillna(0), t.start_rate, t.target_start)}
     except Exception:
         pass
     first, end = start_window(asof)
-    return pair_counts(L, _window(L, df, [store], first - pd.Timedelta(days=1), end), pairs)
+    P, _ = frozen()
+    region = P[P.code == int(code)].region.iloc[0]
+    c = pair_counts(L, _window(L, df, [store], first - pd.Timedelta(days=1), end), pairs)
+    tg = region_targets(L, df, region, first, end, pairs)
+    return {p_: (n, (k / n) if n else float("nan"), tg[p_]) for p_, (n, k) in c.items()}
 
 
 def fixed_lines(code) -> list:
@@ -351,20 +387,27 @@ def fixed_lines(code) -> list:
         return []
 
 
-def skip(L, df, asof, store, code) -> set:
-    """Lines that leave the page: at/above target in 13 weekly snapshots in a row, and (★ Manav, 19 Dec 2026, #50:
-    "do 2 first") any line ALREADY at/above target on the AT START window — the next persistent gap takes its place."""
-    out = held_at_target(code)
+def _judge(began: dict) -> tuple:
+    """(gone, weak) from {pair: (bills, rate, target)} on the start window: gone = already at/above the like-for-like
+    target (#50); weak = cannot be judged there (under 10 bills, or no regional target) — never swapped IN."""
+    gone, weak = set(), set()
+    for p_, (n, r, tg) in began.items():
+        if n < MIN_RECENT or r != r or tg != tg:
+            weak.add(p_)
+        elif r >= tg:
+            gone.add(p_)
+    return gone, weak
+
+
+def skip(L, df, asof, store, code) -> tuple:
+    """(gone, weak) for the page: gone = at target 13 weekly snapshots in a row, or (★ #50) ALREADY at/above the
+    like-for-like target on the AT START window; weak = lines that cannot come IN (too few bills at the start)."""
     P, _ = frozen()
     g = P[(P.code == int(code)) & (P.prio > 0) & ((P.tg2 - P.r2) >= GAP_MIN)]
     if g.empty:
-        return out
-    began = at_start(L, df, asof, store, code, list(zip(g.anchor, g.addon)))
-    for r in g.itertuples():
-        n, k = began.get((r.anchor, r.addon), (0, 0))
-        if n >= MIN_RECENT and k / n >= r.tg2:
-            out.add((r.anchor, r.addon))
-    return out
+        return held_at_target(code), set()
+    gone, weak = _judge(at_start(L, df, asof, store, code, list(zip(g.anchor, g.addon))))
+    return gone | held_at_target(code), weak
 
 
 def week_end(asof) -> pd.Timestamp:
@@ -373,29 +416,32 @@ def week_end(asof) -> pd.Timestamp:
     return asof - pd.Timedelta(days=(asof.weekday() + 1) % 7)
 
 
-def lines(code: int, held: set | None = None, fixed: list | None = None):
-    """(lag, lead, pool, first, region) for one store from the frozen pairings; lag = the page's top 5. A line in
-    `held` (at target 13 weeks, or already at target at the start — #50) leaves, and the next persistent gap from the
-    frozen list takes its place. `fixed` = the 5 lines frozen at launch: kept in that order (minus `held`), topped up."""
+def lines(code: int, held: set | None = None, fixed: list | None = None, weak: set | None = None):
+    """(lag, lead, pool, first, region) for one store from the frozen pairings; lag = the page's 5 lines.
+    The study's own top 5 stay unless `held` (at target 13 weeks, or already at target at the start — #50); a line
+    that comes IN to fill must be judgeable at the start (not in `weak`). `fixed` = the 5 frozen at launch."""
     if not available():
         return None
     P, _ = frozen()
     g = P[P.code == int(code)]
     if g.empty:
         return None
-    gone = pd.Series([(a, x) in (held or set()) for a, x in zip(g.anchor, g.addon)], index=g.index)
+    held, weak = held or set(), weak or set()
+    gone = pd.Series([(a, x) in held for a, x in zip(g.anchor, g.addon)], index=g.index)
     ok = (g.prio > 0) & ((g.tg2 - g.r2) >= GAP_MIN) & ~gone
-    order = g[ok & (g.addon != 'Kids outfit (family)')].sort_values('prio', ascending=False)
-    if fixed:
-        keys = list(zip(order.anchor, order.addon))
-        keep = [p for p in fixed if p in keys]
-        pick = keep + [p for p in keys if p not in keep]
-        order = order.set_index(['anchor', 'addon'], drop=False).loc[pick].reset_index(drop=True)
-    lag = order.head(TOP_LINES)
+    every = g[(g.prio > 0) & ((g.tg2 - g.r2) >= GAP_MIN) & (g.addon != 'Kids outfit (family)')].sort_values(
+        'prio', ascending=False)
+    keys = [p_ for p_ in zip(every.anchor, every.addon)]
+    first5 = list(fixed) if fixed else keys[:TOP_LINES]
+    keep = [p_ for p_ in first5 if p_ in keys and p_ not in held]
+    fill = [p_ for p_ in keys if p_ not in first5 and p_ not in held and p_ not in weak]
+    pick = (keep + fill)[:TOP_LINES]
+    lag = every.set_index(['anchor', 'addon'], drop=False).loc[pick].reset_index(drop=True) if pick else every.head(0)
     lead = g[(g.r2 >= g.tg2) & g.is_best & g.stable & (g.r2 >= GAP_MIN)].sort_values('bills', ascending=False).head(4)
     wl = lag[lag.anchor.isin(WOM)]
     if not len(wl):
-        wl = g[ok & g.anchor.isin(WOM)].sort_values('prio', ascending=False).head(2)
+        w = g[ok & g.anchor.isin(WOM)].sort_values('prio', ascending=False)
+        wl = w[[p_ not in weak for p_ in zip(w.anchor, w.addon)]].head(2)
     pool = pd.concat([lag, wl]).drop_duplicates(['anchor', 'addon'])
     ext = g[ok & (g.addon != 'Kids outfit (family)')].sort_values('prio', ascending=False)
     ext = ext[~ext.set_index(['anchor', 'addon']).index.isin(pool.set_index(['anchor', 'addon']).index)].head(8)
@@ -425,7 +471,8 @@ def _floors(L, d):
 def practise(L, df, asof, store, code, held=None):
     """Up to 5 people for 'This week, practise with' — the v8 rule, on the 90 days to the last Sunday."""
     import salespeople as SP
-    got = lines(code, skip(L, df, asof, store, code) if held is None else held, fixed_lines(code))
+    gone, weak = skip(L, df, asof, store, code) if held is None else held
+    got = lines(code, gone, fixed_lines(code), weak)
     if got is None:
         return []
     lag, lead, pool, first, region = got
@@ -449,7 +496,9 @@ def practise(L, df, asof, store, code, held=None):
     XQ = d[d.X.notna()].groupby([L.COL_BILL_UID, 'X'])["_q"].sum().to_dict()
     neg = d0[(qty < 0) & d0.A.notna()]
     swp = set(zip(neg[L.COL_BILL_UID], neg.A))                     # an exchange swaps the outfit out
-    tg = {(r.anchor, r.addon): r.tg2 for r in pool.itertuples()}
+    # AIM like for like: the region's top third on the same 90 days (★ 19 Dec, not the Mar–Dec average)
+    tg = region_targets(L, df, region, end - pd.Timedelta(days=PEOPLE_DAYS - 1), end,
+                        [(r.anchor, r.addon) for r in pool.itertuples()])
     rows = []
     for a, x in [(r.anchor, r.addon) for r in pool.itertuples()]:
         has_a = [u for u in bA[bA.apply(lambda s: a in s)].index if (u, a) not in swp]
@@ -459,6 +508,8 @@ def practise(L, df, asof, store, code, held=None):
         per = pd.DataFrame({'who': who.reindex(has_a).values, 'hit': hit}).groupby('who').hit.agg(['mean', 'size'])
         for w, r in per.iterrows():
             if r['size'] >= PERSON_MIN_OUTFITS:
+                if tg[(a, x)] != tg[(a, x)]:
+                    continue
                 rows.append(dict(who=w, a=a, x=x, rate=r['mean'], n=int(r['size']),
                                  missed=max(0.0, tg[(a, x)] - r['mean']) * r['size']))
     T = pd.DataFrame(rows, columns=['who', 'a', 'x', 'rate', 'n', 'missed'])
@@ -488,17 +539,19 @@ def page(L, df, asof, store, code):
         return []
     if lines(code) is None:
         return []
-    gone = skip(L, df, asof, store, code)
-    got = lines(code, gone, fixed_lines(code))
+    gone, weak = skip(L, df, asof, store, code)
+    got = lines(code, gone, fixed_lines(code), weak)
     if got is None:
         return []
     lag, lead, _, _, region = got
-    pick = practise(L, df, asof, store, code, gone)
+    pick = practise(L, df, asof, store, code, (gone, weak))
     asof_t = pd.Timestamp(asof)
     d28 = _window(L, df, [store], asof_t - pd.Timedelta(days=LAST_DAYS), asof_t)
     pairs = list(zip(lag.anchor, lag.addon))
     recent = pair_counts(L, d28, pairs)
     last4 = [(100 * k / n) if n >= MIN_RECENT else float("nan") for n, k in (recent[p] for p in pairs)]
+    tg4 = region_targets(L, df, region, asof_t - pd.Timedelta(days=LAST_DAYS - 1), asof_t, pairs)
+    target = [100 * tg4[p] for p in pairs]
     began = at_start(L, df, asof, store, code, pairs)
     start = [(100 * began[p][1] / began[p][0]) if began.get(p, (0, 0))[0] >= MIN_RECENT else float("nan")
              for p in pairs]
@@ -514,22 +567,23 @@ def page(L, df, asof, store, code):
         W = A4.CONTENT_W
         sh = A4._Sheet(store, pd.Timestamp(asof), "", bounded=False, footer=True)
         sh.put(A4._heading(W, f"{store} — add-ons: what to offer, who to practise with",
-                           f"compared with the top third of {region} stores · a line shows only if the gap was there "
-                           f"in both Apr 2025 – Feb 2026 and Mar – Dec 2026"), gap=20)
+                           f"TARGET = the top third of {region} stores on the same 28 days · a line shows only if the "
+                           f"gap was there in both Apr 2025 – Feb 2026 and Mar – Dec 2026"), gap=20)
         sh.put(SP._band(W, "1 · Offer these more", "your 5 most important add-ons · all numbers = of every 100 bills "
                         "with that outfit, how many also had the add-on · last 4 wks = 28 days to "
                         f"{asof_t:%d %b} · at start = {s_from:%d %b} – {s_to:%d %b}"), gap=12)
         disp = pd.DataFrame({"WHEN A CUSTOMER BUYS": lag.anchor.values, "ALSO OFFER": [short(x) for x in lag.addon],
                              "LAST 4 WKS": [round(v, 1) for v in last4],
                              "AT START": [round(v, 1) for v in start],
-                             "TARGET": (100 * lag.tg2).round(1).values})
+                             "TARGET": [round(v, 1) for v in target]})
         m = PP._measure_table(disp, num=("LAST 4 WKS", "AT START", "TARGET"), num_dp=1, font_px=26, header_px=23)
         sh.put(PP._render_chunk(A4._widen(m, W), ["data"] * len(disp), list(range(len(disp)))), gap=10)
         notes = []
         if sline:
             notes.append((sline, A4._ft(24)[0], A4.SUB))
-        if any(v != v for v in last4 + start):
-            notes.append((f"— = too few bills (under {MIN_RECENT} with that outfit in those 28 days)",
+        if any(v != v for v in last4 + start + target):
+            notes.append((f"— = too few bills (under {MIN_RECENT} with that outfit in those 28 days; TARGET needs 3 "
+                          f"{region} stores with {MIN_RECENT}+)",
                           A4._ft(21)[0], A4.SUB))
         if notes:
             sh.put(A4._text_block(W, notes), gap=16)
@@ -560,31 +614,47 @@ def page(L, df, asof, store, code):
 
 
 def swap_report(L, df, asof) -> pd.DataFrame:
-    """#50: per store, the lines a start-at-target swap takes out and puts in (start vs target, of 100)."""
+    """#50 (v6): per store, the lines a start-at-target swap takes out and puts in — AT START vs TARGET AT START
+    (the region's top third on the same 28 days), with outfit bills. A line comes in only with 10+ bills there."""
     P, _ = frozen()
-    m = L.load_store_master()
-    m = m[m["code"].astype(str).str.strip() != "nan"]
-    name = dict(zip(m["code"].astype(str).str.strip().astype(float).astype(int), m["tableau_name"]))
+    name = _names(L)
     rows = []
     for code in sorted(P.code.unique()):
-        if code not in name:
+        if code not in name or lines(code) is None:
             continue
         store = name[code]
         before = lines(code)[0]
-        gone = skip(L, df, asof, store, code)
-        after = lines(code, gone)[0]
+        gone, weak = skip(L, df, asof, store, code)
+        after = lines(code, gone, None, weak)[0]
         b, a = list(zip(before.anchor, before.addon)), list(zip(after.anchor, after.addon))
         outs, ins = [p for p in b if p not in a], [p for p in a if p not in b]
         began = at_start(L, df, asof, store, code, list(dict.fromkeys(b + a)))
-        tg = dict(zip(zip(P[P.code == code].anchor, P[P.code == code].addon), P[P.code == code].tg2))
 
         def say(p):
-            n, k = began.get(p, (0, 0))
-            return f"{p[0]} + {short(p[1])} ({100 * k / n:.1f} vs {100 * tg[p]:.1f}, {n} bills)" if n else \
-                f"{p[0]} + {short(p[1])} (no bills vs {100 * tg[p]:.1f})"
+            n, r, t = began.get(p, (0, float("nan"), float("nan")))
+            rr = f"{100 * r:.1f}" if n else "no bills"
+            tt = f"{100 * t:.1f}" if t == t else "no target"
+            return f"{p[0]} + {short(p[1])} ({rr} vs {tt}, {n} bills)"
         for i in range(max(len(outs), len(ins))):
             rows.append(dict(store=store, out=say(outs[i]) if i < len(outs) else "—",
                              into=say(ins[i]) if i < len(ins) else "— (list ran out)"))
         if not outs and not ins:
             rows.append(dict(store=store, out="no swap", into=""))
+    return pd.DataFrame(rows)
+
+
+def season_check(L, df, asof, lines_=(("Kurta Set", "Jacket"), ("Sherwani", "Safa"), ("Saree", "Blouse"))):
+    """For the Chief: region top third on Mar–Dec (frozen tg2) vs on the AT START 28 days, same rule."""
+    P, _ = frozen()
+    first, end = start_window(asof)
+    rows = []
+    for region in sorted(P.region.unique()):
+        R = P[P.region == region]
+        for a0, x0 in lines_:
+            m = R[(R.anchor.str.lower() == a0.lower()) & R.addon.str.lower().str.startswith(x0.lower())]
+            for (a, x), g in m.groupby(["anchor", "addon"]):
+                t = region_targets(L, df, region, first, end, [(a, x)])[(a, x)]
+                rows.append(dict(region=region, line=f"{a} + {short(x)}", mar_dec=round(100 * g.tg2.iloc[0], 1),
+                                 window=f"{first:%d %b} – {end:%d %b}",
+                                 same_28_days=None if t != t else round(100 * t, 1)))
     return pd.DataFrame(rows)

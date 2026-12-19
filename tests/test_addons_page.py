@@ -182,29 +182,60 @@ def test_at_start_is_frozen_once_and_then_read(monkeypatch, tmp_path):
     monkeypatch.setenv("ADDONS_START", str(f))
     monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-21"))
     rows = pd.DataFrame([dict(code=107, anchor="Sherwani", addon="Safa", start_rate=.25, start_bills=40,
-                              window_from="2026-11-23", window_to="2026-12-20")])
+                              target_start=.3, window_from="2026-11-23", window_to="2026-12-20")])
     monkeypatch.setattr(AP, "start_rows", lambda L, df, asof: rows)
     assert AP.freeze_start(None, None, "2026-12-18").startswith("before launch")
     assert AP.freeze_start(None, None, "2026-12-20").startswith("AT START frozen on 2026-11-23")
     assert AP.freeze_start(None, None, "2026-12-27") == "AT START already frozen"
     got = AP.at_start(None, None, "2027-01-30", "Grand Kamraj Road", 107, [("Sherwani", "Safa")])
-    assert got[("Sherwani", "Safa")] == (40, 10)
+    assert got[("Sherwani", "Safa")] == (40, .25, .3)
 
 
 @needs_data
 def test_a_line_already_at_target_at_start_is_swapped(monkeypatch):
     """#50: at launch a line already at/above target on the AT START window leaves; the next gap takes its place."""
     lag = AP.lines(112)[0]
-    a, x, tg = lag.anchor.iloc[3], lag.addon.iloc[3], lag.tg2.iloc[3]
+    a, x = lag.anchor.iloc[3], lag.addon.iloc[3]
     monkeypatch.setattr(AP, "held_at_target", lambda code, snaps=None: set())
+    # the yardstick is TARGET AT START (same 28 days), not the Mar–Dec tg2
     monkeypatch.setattr(AP, "at_start", lambda L, df, asof, store, code, pairs:
-                        {p: ((40, round(40 * tg) + 1) if p == (a, x) else (40, 0)) for p in pairs})
-    gone = AP.skip(None, None, "2026-12-18", "Jayanagar", 112)
-    assert gone == {(a, x)}
-    after = AP.lines(112, gone)[0]
+                        {p: ((40, .31, .30) if p == (a, x) else (40, .10, .30)) for p in pairs})
+    gone, weak = AP.skip(None, None, "2026-12-18", "Jayanagar", 112)
+    assert gone == {(a, x)} and weak == set()
+    after = AP.lines(112, gone, None, weak)[0]
     assert (a, x) not in set(zip(after.anchor, after.addon)) and len(after) == 5
-    monkeypatch.setattr(AP, "at_start", lambda L, df, asof, store, code, pairs: {p: (5, 5) for p in pairs})
-    assert AP.skip(None, None, "2026-12-18", "Jayanagar", 112) == set()     # under 10 bills: no judgement
+    monkeypatch.setattr(AP, "at_start", lambda L, df, asof, store, code, pairs: {p: (5, 1.0, .3) for p in pairs})
+    gone, weak = AP.skip(None, None, "2026-12-18", "Jayanagar", 112)
+    assert gone == set() and len(weak)                                     # under 10 bills: no judgement
+
+
+@needs_data
+def test_a_swap_in_needs_10_bills_at_start():
+    """Chief 19 Dec: a line with under 10 outfit bills in the start window never comes IN; the next one does."""
+    base = list(zip(*[AP.lines(112)[0][c] for c in ("anchor", "addon")]))
+    out = base[0]
+    after = list(zip(*[AP.lines(112, {out})[0][c] for c in ("anchor", "addon")]))
+    first_in = [p for p in after if p not in base][0]
+    after2 = list(zip(*[AP.lines(112, {out}, None, {first_in})[0][c] for c in ("anchor", "addon")]))
+    assert first_in not in after2 and out not in after2 and after2[:4] == base[1:]
+
+
+def test_target_is_the_regions_top_third_on_the_same_days(monkeypatch):
+    """TARGET = 2/3 quantile of the region's stores with 10+ outfit bills in the window; under 3 stores = no target."""
+    P = pd.DataFrame(dict(code=[1, 2, 3, 4], region="X", anchor="Sherwani", addon="Safa", bills=50, r2=.1, tg2=.9,
+                          stable=True, is_best=False, prio=1.0))
+    monkeypatch.setattr(AP, "frozen", lambda: (P, None))
+    monkeypatch.setattr(AP, "_names", lambda L: {1: "a", 2: "b", 3: "c", 4: "d"})
+    got = {"a": (20, 2), "b": (20, 4), "c": (20, 8), "d": (5, 5)}          # d: too few bills, left out
+    monkeypatch.setattr(AP, "_window", lambda L, df, stores, s, e: stores[0])
+    monkeypatch.setattr(AP, "pair_counts", lambda L, d0, pairs: {p: got[d0] for p in pairs})
+    AP._RT.clear()
+    t = AP.region_targets(None, None, "X", "2026-11-23", "2026-12-20", [("Sherwani", "Safa")])
+    assert round(t[("Sherwani", "Safa")], 4) == round(pd.Series([.1, .2, .4]).quantile(2 / 3), 4)
+    got["c"] = (9, 9)
+    AP._RT.clear()
+    t = AP.region_targets(None, None, "X", "2026-11-23", "2026-12-20", [("Sherwani", "Safa")])
+    assert t[("Sherwani", "Safa")] != t[("Sherwani", "Safa")]             # 2 stores: no target
 
 
 @needs_data
