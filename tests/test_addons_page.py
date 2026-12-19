@@ -176,6 +176,7 @@ def test_at_start_is_the_same_28_days_before_launch(monkeypatch):
     assert AP.start_window("2027-01-30") == (pd.Timestamp("2026-11-23"), pd.Timestamp("2026-12-20"))   # after launch
 
 
+@needs_data
 def test_at_start_is_frozen_once_and_then_read(monkeypatch, tmp_path):
     f = tmp_path / "addons_start.csv"
     monkeypatch.setenv("ADDONS_START", str(f))
@@ -188,3 +189,30 @@ def test_at_start_is_frozen_once_and_then_read(monkeypatch, tmp_path):
     assert AP.freeze_start(None, None, "2026-12-27") == "AT START already frozen"
     got = AP.at_start(None, None, "2027-01-30", "Grand Kamraj Road", 107, [("Sherwani", "Safa")])
     assert got[("Sherwani", "Safa")] == (40, 10)
+
+
+@needs_data
+def test_a_line_already_at_target_at_start_is_swapped(monkeypatch):
+    """#50: at launch a line already at/above target on the AT START window leaves; the next gap takes its place."""
+    lag = AP.lines(112)[0]
+    a, x, tg = lag.anchor.iloc[3], lag.addon.iloc[3], lag.tg2.iloc[3]
+    monkeypatch.setattr(AP, "held_at_target", lambda code, snaps=None: set())
+    monkeypatch.setattr(AP, "at_start", lambda L, df, asof, store, code, pairs:
+                        {p: ((40, round(40 * tg) + 1) if p == (a, x) else (40, 0)) for p in pairs})
+    gone = AP.skip(None, None, "2026-12-18", "Jayanagar", 112)
+    assert gone == {(a, x)}
+    after = AP.lines(112, gone)[0]
+    assert (a, x) not in set(zip(after.anchor, after.addon)) and len(after) == 5
+    monkeypatch.setattr(AP, "at_start", lambda L, df, asof, store, code, pairs: {p: (5, 5) for p in pairs})
+    assert AP.skip(None, None, "2026-12-18", "Jayanagar", 112) == set()     # under 10 bills: no judgement
+
+
+@needs_data
+def test_the_launch_lines_stay_put_until_one_is_held_13_weeks():
+    """After launch the page keeps the 5 lines frozen on 21 Dec, in that order; only the 13-week rule changes them."""
+    base = list(zip(*[AP.lines(107)[0][c] for c in ("anchor", "addon")]))
+    fixed = [base[2], base[0], base[4], base[1], base[3]]
+    assert list(zip(*[AP.lines(107, set(), fixed)[0][c] for c in ("anchor", "addon")])) == fixed
+    held = {fixed[0]}
+    after = list(zip(*[AP.lines(107, held, fixed)[0][c] for c in ("anchor", "addon")]))
+    assert after[:4] == fixed[1:] and after[4] not in fixed and len(after) == 5
