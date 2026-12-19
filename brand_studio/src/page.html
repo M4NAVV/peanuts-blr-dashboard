@@ -5,13 +5,13 @@
 *{box-sizing:border-box}html,body{margin:0;height:100%}
 body{font:14px/1.4 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);background:var(--iv);overflow:hidden;opacity:0;transition:opacity .3s}
 body.ready{opacity:1}
-header{height:58px;background:var(--g);color:#fff;display:flex;align-items:center;gap:10px;padding:0 14px}
+header{height:58px;background:var(--iv);color:var(--ink);border-bottom:1px solid var(--hair);display:flex;align-items:center;gap:10px;padding:0 14px}
 header .brand{display:flex;align-items:center;gap:10px;margin-right:8px}header .brand img{height:26px}
-header .brand b{font:300 20px 'Newsreader',serif;letter-spacing:.01em;white-space:nowrap}
-header select{height:36px;border-radius:8px;border:0;padding:0 10px;font:500 14px 'Hanken Grotesk';background:#fff;color:var(--ink);max-width:290px}
-header button{height:36px;border-radius:8px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;font:600 13.5px 'Hanken Grotesk';padding:0 12px;cursor:pointer;white-space:nowrap}
-header button:hover{background:rgba(255,255,255,.1)}header button.on{background:rgba(255,255,255,.16)}
-header button.dl{background:var(--amb);color:var(--ink);border-color:var(--amb)}header button.dl:disabled{opacity:.4;cursor:not-allowed}
+header .brand b{font:300 20px 'Newsreader',serif;color:var(--g);letter-spacing:.01em;white-space:nowrap}
+header select{height:36px;border-radius:8px;border:1px solid var(--hair);padding:0 10px;font:500 14px 'Hanken Grotesk';background:#fff;color:var(--ink);max-width:290px}
+header button{height:36px;border-radius:8px;border:1px solid var(--hair);background:#fff;color:var(--ink);font:600 13.5px 'Hanken Grotesk';padding:0 12px;cursor:pointer;white-space:nowrap}
+header button:hover{border-color:var(--g)}header button.on{background:#EAF3EC;border-color:var(--g);color:var(--g)}
+header button.dl{background:#fff;color:var(--g);border-color:var(--g)}header button.primary{background:var(--g);color:#fff;border-color:var(--g)}header button.dl:disabled{opacity:.4;cursor:not-allowed}
 header .sp{flex:1}
 main{display:grid;grid-template-columns:300px 1fr 290px;height:calc(100% - 58px)}
 aside{background:#fff;border-right:1px solid var(--hair);overflow:auto;display:flex;flex-direction:column}
@@ -20,7 +20,7 @@ aside.r{border-right:0;border-left:1px solid var(--hair)}
 .tabs button{flex:1;height:44px;border:0;background:none;font:600 13px 'Hanken Grotesk';color:var(--q);cursor:pointer;border-bottom:2px solid transparent}
 .tabs button.on{color:var(--g);border-bottom-color:var(--g)}
 .panel{display:none;padding:12px 14px 30px}.panel.on{display:block}
-h4{font:600 11px 'Hanken Grotesk';letter-spacing:.14em;text-transform:uppercase;color:var(--q);margin:16px 0 8px}
+h4{font:400 15px 'Newsreader',serif;color:var(--g);margin:16px 0 8px}#tpls h4.span{grid-column:1/-1;margin:6px 0 0}
 .hint{color:var(--q);font-size:12.5px;margin:8px 0}
 #tpls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tpl{border:1px solid var(--hair);background:var(--iv);border-radius:10px;padding:8px 6px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .12s,box-shadow .12s}
@@ -36,13 +36,13 @@ h4{font:600 11px 'Hanken Grotesk';letter-spacing:.14em;text-transform:uppercase;
 #form label{display:block;font:600 12px 'Hanken Grotesk';color:var(--q);margin:10px 0 0}
 #form input,#form textarea,#form select{display:block;width:100%;margin-top:4px;border:1px solid var(--hair);border-radius:8px;padding:9px 10px;font:15px 'Hanken Grotesk';color:var(--ink);background:#fff}
 #form input:focus,#form textarea:focus{outline:2px solid var(--leaf);border-color:var(--g)}
-#stage{position:relative;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:16px 24px 30px;background:radial-gradient(circle at 50% 30%,#fbf8f1,#ece5d6)}
+#stage{position:relative;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:16px 24px 30px;background:var(--iv)}
 .bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 #pagetabs{display:flex;gap:4px;background:#fff;border-radius:999px;padding:3px;border:1px solid var(--hair)}
 #pagetabs button{border:0;background:none;border-radius:999px;padding:6px 14px;font:600 13px 'Hanken Grotesk';cursor:pointer;color:var(--q)}#pagetabs button.on{background:var(--g);color:#fff}
 .bar .z{border:1px solid var(--hair);background:#fff;border-radius:8px;height:32px;min-width:32px;cursor:pointer;font:600 14px 'Hanken Grotesk'}
 #zoomv{font:500 12px 'Hanken Grotesk';color:var(--q);min-width:44px;text-align:center}
-.pagewrap{display:none;box-shadow:0 10px 34px rgba(22,19,14,.18),0 1px 3px rgba(22,19,14,.12)}.pagewrap.on{display:block}
+.pagewrap{display:none;box-shadow:0 8px 28px rgba(22,19,14,.16)}.pagewrap.on{display:block}
 .legend{margin-top:12px;font-size:12px;color:var(--q);display:flex;gap:16px}.legend i{display:inline-block;width:18px;height:0;border-top:1.5px dashed var(--g);vertical-align:middle;margin-right:5px}.legend i.b{border-top:6px solid rgba(179,38,30,.18)}
 .scorebox{padding:16px 16px 6px;text-align:center;border-bottom:1px solid var(--hair)}
 #ring{--p:0;width:128px;height:128px;border-radius:50%;margin:4px auto 6px;display:grid;place-items:center;background:conic-gradient(var(--g) calc(var(--p)*1%),#EEE8DA 0);transition:background .4s;position:relative}
@@ -74,11 +74,11 @@ button.warn{color:var(--sin)}input[type=range]{width:100%;accent-color:var(--g)}
 @media (max-width:1180px){main{grid-template-columns:260px 1fr 250px}header .brand b{display:none}}
 @media (max-width:900px){main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto;overflow:auto}aside{max-height:40vh}body{overflow:auto}}
 </style></head><body>
-<header><div class="brand"><img src="data:image/png;base64,@@LOCKUP_WHITE@@" alt="Peanuts Retail"><b>Brand Studio</b></div>
+<header><div class="brand"><img src="data:image/png;base64,@@LOCKUP_LIGHT@@" alt="Peanuts Retail"><b>Brand Studio</b></div>
 <select id="format" aria-label="What are you making?"></select>
 <button id="undo" title="Undo (Ctrl+Z)">↶</button><button id="redo" title="Redo">↷</button>
 <button id="surprise">✨ Surprise me</button><button id="guides" class="on" title="Show the trim and safe lines">Guides</button>
-<span class="sp"></span><button id="save">Save</button><button id="pngBtn" class="dl">PNG</button><button id="pdfBtn" class="dl">Print PDF</button></header>
+<span class="sp"></span><button id="save">Save</button><button id="pngBtn" class="dl">PNG</button><button id="pdfBtn" class="dl primary">Print PDF</button></header>
 <main>
 <aside><div class="tabs"><button class="on" data-t="pTemplates">Templates</button><button data-t="pElements">Elements</button><button data-t="pDetails">Details</button><button data-t="pMine">Mine</button></div>
 <div class="panel on" id="pTemplates"><p class="hint">Pick a start, then make it yours. Each one follows the brand rules.</p><div id="tpls"></div></div>
@@ -93,7 +93,8 @@ button.warn{color:var(--sin)}input[type=range]{width:100%;accent-color:var(--g)}
 <ul id="parts"></ul><ul id="warns"></ul><div id="props"></div></aside>
 </main><div id="toast"></div><canvas id="confetti"></canvas>
 <script>@@LIBS@@</script>
-<script>@@DATA@@</script>
+<script>@@BRAND@@
+@@DATA@@</script>
 <script>@@KIT@@
 @@TEMPLATES@@
 @@APP@@</script>

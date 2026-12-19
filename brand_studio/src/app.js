@@ -5,7 +5,7 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const MM2PT = 72 / 25.4, PT2PX_DIGITAL = 25.4 * 10 / 72;
 const COL = Object.fromEntries(KIT.colours.map(c => [c.id, c.hex]));
-const NEUTRAL = new Set(["#FFFFFF", "#F6F1E7", "#DCD5C6", "#7A7466", "#16130E"]);
+const FREE = new Set(["#FFFFFF", "#FBF8F2", "#D9D1C1"]); // paper, white and hairline cost nothing in the colour count
 const FESTIVE_PATTERNS = new Set(["border-temple", "border-paisley", "dots"]);
 const hexU = h => (h || "").toUpperCase();
 const b64bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
@@ -23,8 +23,8 @@ const store = {
 // ---------------------------------------------------------------- units for the current format
 function U() { return S.F.unit === "mm" ? MM2PT : KIT.PX_PER_VMM; }            // canvas units per (virtual) mm
 function TYPE() { return (S.F.unit === "mm" ? 1 : PT2PX_DIGITAL) * (S.F.typeK || 1); } // canvas units per pt
-function bleedMM() { return S.F.unit === "mm" ? KIT.BLEED_MM : 0; }
-function safeMM() { return S.F.unit === "mm" ? KIT.SAFE_MM : Math.min(S.F.W, S.F.H) * 0.06; }
+function bleedMM() { return S.F.unit === "mm" ? (S.F.bleed || 0) : 0; }
+function safeMM() { return S.F.unit === "mm" ? S.F.safe : S.F.safe / KIT.PX_PER_VMM; }
 function pageSizeU() { const b = bleedMM(); return { w: (S.F.W + 2 * b) * U(), h: (S.F.H + 2 * b) * U() }; }
 function trimU() { const b = bleedMM() * U(); return { x: b, y: b, w: S.F.W * U(), h: S.F.H * U() }; }
 function safeU() { const t = trimU(), s = safeMM() * U(); return { x: t.x + s, y: t.y + s, w: t.w - 2 * s, h: t.h - 2 * s }; }
@@ -32,7 +32,7 @@ function safeU() { const t = trimU(), s = safeMM() * U(); return { x: t.x + s, y
 function setFormat(id) {
   const f = KIT.formats.find(x => x.id === id);
   S.F = { ...f, W: f.unit === "mm" ? f.w : f.w / KIT.PX_PER_VMM, H: f.unit === "mm" ? f.h : f.h / KIT.PX_PER_VMM,
-          typeK: f.family === "signature" ? 0.5 : 1 };
+          typeK: f.family === "signature" ? 0.5 : 1, pxPerPt: f.id === "signature" ? 2 : 4 };
 }
 
 // ---------------------------------------------------------------- assets (preloaded so building is synchronous)
@@ -51,17 +51,17 @@ function loadImg(key, src) {
 }
 const svgURL = s => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
 async function preload() {
-  const FF = [["Newsreader", "300", "normal", "news-300"], ["Newsreader", "400", "normal", "news-400"], ["Newsreader", "300", "italic", "news-300i"], ["Newsreader", "400", "italic", "news-300i"],
-    ["Hanken Grotesk", "400", "normal", "hanken-400"], ["Hanken Grotesk", "500", "normal", "hanken-500"], ["Hanken Grotesk", "600", "normal", "hanken-600"], ["Hanken Grotesk", "700", "normal", "hanken-600"]];
+  const FF = [["Newsreader", "300", "normal", "news-300"], ["Newsreader", "400", "normal", "news-400"], ["Newsreader", "300", "italic", "news-300i"], ["Newsreader", "400", "italic", "news-400i"],
+    ["Hanken Grotesk", "400", "normal", "hanken-400"], ["Hanken Grotesk", "500", "normal", "hanken-500"], ["Hanken Grotesk", "600", "normal", "hanken-600"], ["Hanken Grotesk", "700", "normal", "hanken-700"]];
   for (const [fam, w, st, k] of FF) { const f = new FontFace(fam, b64bytes(FONTS_B64[k]).buffer, { weight: w, style: st }); await f.load(); document.fonts.add(f); }
   const jobs = [];
   for (const [k, b64] of Object.entries(ASSETS.lockup)) jobs.push(loadImg("lockup:" + k, "data:image/png;base64," + b64));
   for (const [k, s] of Object.entries(ASSETS.symbol)) jobs.push(loadImg("symbol:" + k, svgURL(svgSized(s, 600))));
   for (const [k, s] of Object.entries(ASSETS.icons)) for (const c of KIT.colours) jobs.push(loadImg(`icon:${k}:${c.hex}`, svgURL(svgSized(recolour(s, c.hex), 300))));
   for (const [k, s] of Object.entries(ASSETS.patterns)) for (const c of ["#14532D", "#7FC796", "#B3261E", "#E8A33D", "#16130E", "#F6F1E7"]) jobs.push(loadImg(`pattern:${k}:${c}`, svgURL(svgSized(recolour(s, c), 400))));
-  for (const [k, s] of Object.entries(ASSETS.motifs || {})) jobs.push(loadImg("motif:" + k, svgURL(svgSized(s, 600))));
+  for (const [k, s] of Object.entries(ASSETS.motifs || {})) for (const c of KIT.colours) jobs.push(loadImg(`motif:${k}:${c.hex}`, svgURL(svgSized(s.replace(/#14532d/gi, c.hex), 600))));
   await Promise.all(jobs);
-  const fams = ["400 10px 'Newsreader'", "300 10px 'Newsreader'", "italic 300 10px 'Newsreader'", "400 10px 'Hanken Grotesk'", "500 10px 'Hanken Grotesk'", "600 10px 'Hanken Grotesk'"];
+  const fams = ["400 10px 'Newsreader'", "300 10px 'Newsreader'", "italic 300 10px 'Newsreader'", "400 10px 'Hanken Grotesk'", "500 10px 'Hanken Grotesk'", "600 10px 'Hanken Grotesk'", "700 10px 'Hanken Grotesk'", "italic 400 10px 'Newsreader'"];
   await Promise.all(fams.map(f => document.fonts.load(f, "Aa₹")));
 }
 const symbolKey = v => ASSETS.symbol["symbol-" + v] ? "symbol-" + v : Object.keys(ASSETS.symbol)[0];
@@ -78,7 +78,7 @@ function makeText(text, styleId, opts) {
   const st = KIT.styles[styleId] || KIT.styles.body;
   const t = new fabric.Textbox(st.upper ? text.toUpperCase() : text, {
     fontFamily: st.font, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal",
-    fontSize: (opts.size ?? st.size) * TYPE(), charSpacing: opts.track ?? st.track, lineHeight: opts.lh ?? st.lh,
+    fontSize: opts.abs ?? (opts.size ?? st.size) * TYPE(), charSpacing: opts.track ?? st.track, lineHeight: opts.lh ?? st.lh,
     fill: opts.colour || st.colour, textAlign: opts.align || "left", width: opts.w, left: opts.x, top: opts.y,
     splitByGrapheme: false, editable: true, objectCaching: false,
   });
@@ -102,9 +102,9 @@ function makePattern(name, colour, x, y, w, h, scale, opacity) {
     fill: new fabric.Pattern({ source: im, repeat: "repeat", patternTransform: [sc, 0, 0, sc, 0, 0] }) });
   r.kind = "pattern"; r.pat = { name, colour, scale }; return r;
 }
-function qrMatrix() {
+function qrMatrix(objMode) {
   const d = S.data, q = qrcode(0, "M");
-  const mode = S.qrMode || "vcard";
+  const mode = objMode || S.qrMode || "vcard";
   if (mode === "url") q.addData("https://" + (fieldText("website").replace(/^https?:\/\//, "")));
   else {
     const n = fieldText("name");
@@ -116,17 +116,17 @@ function qrMatrix() {
   for (let r = 0; r < n; r++) { m.push([]); for (let c = 0; c < n; c++) m[r].push(q.isDark(r, c)); }
   return m;
 }
-function qrCanvas(dark) {
-  const m = qrMatrix(), n = m.length, px = 12, quiet = 0, cv = document.createElement("canvas");
+function qrCanvas(dark, mode) {
+  const m = qrMatrix(mode), n = m.length, px = 12, quiet = 0, cv = document.createElement("canvas");
   cv.width = cv.height = (n + quiet * 2) * px; const g = cv.getContext("2d");
   g.fillStyle = dark ? COL.ivory : "#FFFFFF"; g.fillRect(0, 0, cv.width, cv.height);
   g.fillStyle = dark ? COL.deep : COL.ink;
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m[r][c]) g.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
   return cv;
 }
-function makeQR(x, y, size, dark) {
-  const o = new fabric.Image(qrCanvas(dark), { left: x, top: y, imageSmoothing: false });
-  o.scaleToWidth(size); o.kind = "qr"; o.variant = dark ? "dark" : "light";
+function makeQR(x, y, size, dark, mode) {
+  const o = new fabric.Image(qrCanvas(dark, mode), { left: x, top: y, imageSmoothing: false });
+  o.scaleToWidth(size); o.kind = "qr"; o.variant = dark ? "dark" : "light"; o.qrMode = mode || null;
   o.setControlsVisibility({ mt: false, mb: false, ml: false, mr: false }); return o;
 }
 
@@ -238,15 +238,15 @@ function snap(c, o) {
 
 // ---------------------------------------------------------------- serialise (our own light spec, so saved designs stay small)
 function specOf(o) {
-  const base = { kind: o.kind, left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity };
+  const base = { locked: !!o.locked2, kind: o.kind, left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity };
   if (o.kind === "text") return { ...base, text: o.text, field: o.field, styleId: o.styleId, fontFamily: o.fontFamily, fontWeight: o.fontWeight,
     fontStyle: o.fontStyle, fontSize: o.fontSize, charSpacing: o.charSpacing, lineHeight: o.lineHeight, fill: o.fill, textAlign: o.textAlign, width: o.width };
   if (o.kind === "line") return { ...base, x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, stroke: o.stroke, strokeWidth: o.strokeWidth, width: o.width, height: o.height };
   if (o.kind === "shape" || o.kind === "photoframe" || o.kind === "photo") return { ...base, type: o.type, width: o.width, height: o.height, fill: o.fill, stroke: o.stroke, strokeWidth: o.strokeWidth, rx: o.rx, ry: o.ry, radius: o.radius };
   if (o.kind === "pattern") return { ...base, width: o.width, height: o.height, pat: o.pat };
   if (o.kind === "logo" || o.kind === "symbol") return { ...base, variant: o.variant, asset: o.asset };
-  if (o.kind === "icon" || o.kind === "motif") return { ...base, asset: o.asset, colour: o.colour };
-  if (o.kind === "qr") return { ...base, variant: o.variant };
+  if (o.kind === "icon" || o.kind === "motif") return { ...base, asset: o.asset, colour: o.colour, locked2: o.locked2 };
+  if (o.kind === "qr") return { ...base, variant: o.variant, qrMode: o.qrMode };
   if (o.kind === "upload") return { ...base, src: o.getSrc() };
   return base;
 }
@@ -260,10 +260,10 @@ async function objOf(sp) {
   else if (sp.kind === "logo") o = makeImage("lockup:" + sp.asset, "logo", 0, 0, 10, { variant: sp.variant, asset: sp.asset });
   else if (sp.kind === "symbol") o = makeImage("symbol:" + sp.asset, "symbol", 0, 0, 10, { variant: sp.variant, asset: sp.asset });
   else if (sp.kind === "icon") o = makeImage(`icon:${sp.asset}:${sp.colour}`, "icon", 0, 0, 10, { asset: sp.asset, colour: sp.colour });
-  else if (sp.kind === "motif") o = makeImage("motif:" + sp.asset, "motif", 0, 0, 10, { asset: sp.asset });
-  else if (sp.kind === "qr") o = makeQR(0, 0, 10, sp.variant === "dark");
+  else if (sp.kind === "motif") o = makeImage(`motif:${sp.asset}:${sp.colour || "#14532D"}`, "motif", 0, 0, 10, { asset: sp.asset, colour: sp.colour || "#14532D" });
+  else if (sp.kind === "qr") o = makeQR(0, 0, 10, sp.variant === "dark", sp.qrMode);
   else if (sp.kind === "upload") { o = await new Promise(r => fabric.Image.fromURL(sp.src, i => r(i))); o.kind = "upload"; }
-  if (o) o.set(pos);
+  if (o) { o.set(pos); if (sp.locked) lockObj(o, true); }
   return o;
 }
 function snapshot() {
@@ -287,32 +287,82 @@ async function redo() { if (!S.future.length) return; const s = S.future.pop(); 
 let saveT = null;
 function autosave() { clearTimeout(saveT); saveT = setTimeout(() => store.set("last", { snap: snapshot(), id: S.designId }), 400); }
 
-// ---------------------------------------------------------------- templates
+// ---------------------------------------------------------------- templates: Brand's (templates.json) first, then our starters
+const COLHEX = id => (BRAND.colours[id] || id || "#16130E").toUpperCase();
+function drawBrand(canvases, F, tpl) {
+  const mm = F.unit === "mm", b = bleedMM();
+  const P = v => mm ? (v + b) * MM2PT : v;          // a position, from the trim's top-left
+  const L = v => mm ? v * MM2PT : v;                // a length
+  F.pageKeys.forEach((key, i) => {
+    const c = canvases[i], pg = (tpl.pages || {})[key]; if (!c || !pg) return;
+    c.backgroundColor = COLHEX(pg.background || "paper");
+    for (const e of pg.els || []) {
+      let o = null;
+      if (e.type === "text") {
+        const st = KIT.styles[e.style] || KIT.styles.body;
+        const size = mm ? (e.size ?? st.size) : (e.size ?? st.size * F.pxPerPt);
+        const txt = e.field ? fieldText(e.field) : (e.text || "");
+        o = makeText(txt, e.style, { abs: size, x: P(e.x), y: 0, w: L(e.w), align: e.align || "left", colour: e.color ? COLHEX(e.color) : st.colour, field: e.field || null });
+        if (e.italic != null) o.set("fontStyle", e.italic ? "italic" : "normal");
+        o.set("top", P(e.y) - 0.879 * size);           // Brand's y is the first line's baseline
+        if (e.rot) o.set("angle", e.rot);
+      } else if (e.type === "symbol") {
+        const key = "symbol-" + (e.mode || "colour-on-light");
+        o = makeImage("symbol:" + key, "symbol", P(e.x), P(e.y), L(e.w), { variant: e.mode, asset: key });
+      } else if (e.type === "lockup") {
+        const key = "peanuts-horizontal-" + (e.mode || "colour-on-light");
+        o = makeImage("lockup:" + key, "logo", P(e.x), P(e.y), L(e.h) * KIT.LOCK_AR, { variant: e.mode, asset: key });
+      } else if (e.type === "rule") {
+        o = new fabric.Line([P(e.x1), P(e.y1), P(e.x2), P(e.y2)], { stroke: COLHEX(e.color || "hair"), strokeWidth: L(e.w || 0.15), strokeLineCap: "butt" }); o.kind = "line";
+      } else if (e.type === "rect") {
+        o = new fabric.Rect({ left: P(e.x), top: P(e.y), width: L(e.w), height: L(e.h), fill: COLHEX(e.fill), strokeWidth: 0 }); o.kind = "shape";
+      } else if (e.type === "photo") {
+        o = new fabric.Rect({ left: P(e.x), top: P(e.y), width: L(e.w), height: L(e.h), fill: COLHEX("ivory"), stroke: COLHEX("hair"), strokeWidth: L(mm ? 0.2 : 2), strokeUniform: true }); o.kind = "photo";
+      } else if (e.type === "pattern") {
+        const name = (e.src || "").split("/").pop().replace(".svg", "");
+        const tileVmm = mm ? (e.tile || 20) : (e.tile || 200) / KIT.PX_PER_VMM;
+        o = makePattern(name, "#14532D", P(e.x), P(e.y), L(e.w), L(e.h), tileVmm / 20, e.opacity ?? 0.12);
+      } else if (e.type === "qr") {
+        o = makeQR(P(e.x), P(e.y), L(e.w), false, e.data === "url" ? "url" : "vcard");
+      } else if (e.type === "icon") {
+        o = makeImage(`icon:${e.name}:#16130E`, "icon", P(e.x), P(e.y), L(e.w), { asset: e.name, colour: "#16130E" });
+      } else if (e.type === "motif") {
+        o = makeImage(`motif:${e.name}:#14532D`, "motif", P(e.x), P(e.y), L(e.w), { asset: e.name, colour: "#14532D" });
+      }
+      if (!o) continue;
+      if (e.opacity != null && e.type !== "pattern") o.set("opacity", e.opacity);
+      c.add(o);
+    }
+  });
+}
+function templatesFor(F) {
+  const brand = KIT.templates.filter(t => t.format === F.id).map(t => ({ label: t.name, brand: true, tpl: t, festive: (t.tags || []).includes("festive") }));
+  const ours = recipesFor(F).map(r => ({ label: r.label, recipe: r, festive: r.kind === "display" && /temple|paisley|dots|festive|deep/i.test(r.label) }));
+  return [...brand, ...ours];
+}
+function drawTemplate(canvases, item) { if (item.brand) drawBrand(canvases, S.F, item.tpl); else drawRecipe(builder(canvases), S.F, dataResolved(), item.recipe); }
 function applyRecipe(idx) {
-  const list = recipesFor(S.F), r = list[idx % list.length];
+  const list = templatesFor(S.F), it = list[((idx % list.length) + list.length) % list.length];
   S.pages.forEach(c => { c.clear(); c.backgroundColor = "#FFFFFF"; });
-  drawRecipe(builder(S.pages), S.F, dataResolved(), r);
-  S.recipe = r.label; S.festive = r.kind === "display" && /temple|paisley|dots|festive|deep/i.test(r.label);
+  drawTemplate(S.pages, it);
+  S.recipe = it.label; S.festive = it.festive;
   S.pages.forEach(c => c.requestRenderAll());
   S.designId = null; S.lastPrintReady = false; S.touched = false;
   pushHist(); refreshProps(); score();
 }
 function dataResolved() { const d = {}; for (const f of KIT.fields) d[f.id] = fieldText(f.id); return d; }
 function renderTemplateList() {
-  const list = recipesFor(S.F);
-  $("#tpls").innerHTML = list.map((r, i) => `<button class="tpl" data-i="${i}"><canvas width="120" height="150"></canvas><span>${r.label}</span></button>`).join("");
+  const list = templatesFor(S.F), nb = list.filter(x => x.brand).length;
+  $("#tpls").innerHTML = list.map((r, i) => (i === 0 && nb ? `<h4 class="span">From Brand · ${nb}</h4>` : "") + (i === nb ? `<h4 class="span">More starters · ${list.length - nb}</h4>` : "")
+    + `<button class="tpl" data-i="${i}"><canvas width="120" height="150"></canvas><span>${r.label}</span></button>`).join("");
   $$("#tpls .tpl").forEach(b => b.onclick = () => applyRecipe(+b.dataset.i));
-  // thumbnails: draw each recipe's first page into a static canvas
   requestAnimationFrame(() => list.forEach((r, i) => {
     const p = pageSizeU(), sc = Math.min(120 / p.w, 150 / p.h);
     const el = document.createElement("canvas"); const st = new fabric.StaticCanvas(el, { width: p.w * sc, height: p.h * sc, enableRetinaScaling: true });
     st.setZoom(sc);
-    const fake = S.F.pages.map(() => st), T = builder(fake);
-    // only page 0 (display) or the details face (stationery two-sided -> page 1)
-    const want = (r.kind === "stationery" && S.F.pages.length === 2) ? 1 : 0;
+    const two = S.F.pages.length === 2, want = two && !(r.brand ? r.tpl.pages[S.F.pageKeys[0]]?.els?.some(e => e.type === "text") : r.recipe.kind === "display") ? 1 : 0;
     const sink = new fabric.StaticCanvas(null, { width: 10, height: 10 });
-    const pages = S.F.pages.map((_, j) => j === want ? st : sink);
-    drawRecipe(builder(pages), S.F, dataResolved(), r);
+    drawTemplate(S.F.pages.map((_, j) => j === want ? st : sink), r);
     st.renderAll();
     const t = $(`#tpls .tpl[data-i="${i}"] canvas`); if (!t) return;
     t.width = Math.round(p.w * sc * 2); t.height = Math.round(p.h * sc * 2); t.style.width = (p.w * sc) + "px"; t.style.height = (p.h * sc) + "px";
@@ -347,7 +397,7 @@ function liveFields() {
         if (st.upper) v = v.toUpperCase();
         if (o.text !== v) o.set("text", v);
       }
-      if (o.kind === "qr") { const w = o.getScaledWidth(); o.setElement(qrCanvas(o.variant === "dark")); o.scaleToWidth(w); }
+      if (o.kind === "qr") { const w = o.getScaledWidth(); o.setElement(qrCanvas(o.variant === "dark", o.qrMode)); o.scaleToWidth(w); }
     }); c.requestRenderAll(); });
     $("#tpls").dataset.stale = "1"; score(); autosave();
   }, 120);
@@ -380,7 +430,7 @@ function addElement(kind, k) {
   if (kind === "logo") { const w = Math.min(t.w * 0.5, 40 * u); const p = mid(w, w * 0.2); o = makeImage("lockup:" + k, "logo", p.x, p.y, w, { variant: k.replace("peanuts-horizontal-", ""), asset: k }); }
   if (kind === "symbol") { const w = Math.min(t.w * 0.2, 14 * u); const p = mid(w, w); o = makeImage("symbol:" + k, "symbol", p.x, p.y, w, { variant: k.replace("symbol-", ""), asset: k }); }
   if (kind === "icon") { const w = Math.min(t.w * 0.08, 5 * u); const p = mid(w, w); o = makeImage(`icon:${k}:#14532D`, "icon", p.x, p.y, w, { asset: k, colour: "#14532D" }); }
-  if (kind === "motif") { const w = Math.min(t.w * 0.3, 30 * u); const p = mid(w, w); o = makeImage("motif:" + k, "motif", p.x, p.y, w, { asset: k }); }
+  if (kind === "motif") { const w = Math.min(t.w * 0.3, 30 * u); const p = mid(w, w); o = makeImage(`motif:${k}:#14532D`, "motif", p.x, p.y, w, { asset: k, colour: "#14532D" }); }
   if (kind === "pattern") { const strip = /border/.test(k); const b = bleedMM() * u; o = strip ? makePattern(k, "#14532D", 0, t.y + t.h * 0.05, t.w + 2 * b, 9 * u * Math.max(1, S.F.W / 105), 0.36 * Math.max(1, S.F.W / 105), 0.9)
       : makePattern(k, "#14532D", 0, 0, t.w + 2 * b, t.h + 2 * b, Math.max(0.5, S.F.W / 105), 0.08); }
   if (kind === "qr") { const w = Math.min(t.w * 0.3, 16 * u); const p = mid(w, w); o = makeQR(p.x, p.y, w, false); }
@@ -418,12 +468,13 @@ function refreshProps() {
     h += `<h4>${k === "line" ? "Colour" : "Outline"}</h4><div class="sw">${swatches(o.stroke, "stroke", k !== "line")}</div>`;
   }
   if (k === "icon") h += `<h4>Colour</h4><div class="sw">${swatches(o.colour, "icon")}</div>`;
+  if (k === "motif") h += `<h4>Colour</h4><div class="sw">${swatches(o.colour, "motif")}</div><p class="hint">Motifs are for stationery and cards — not for social posts.</p>`;
   if (k === "symbol") h += `<h4>Version</h4><div class="chips">${Object.keys(ASSETS.symbol).map(s => `<button data-sym="${s}" class="${o.asset === s ? "on" : ""}">${s.replace("symbol-", "")}</button>`).join("")}</div>`;
   if (k === "logo") h += `<h4>Version</h4><div class="chips">${Object.keys(ASSETS.lockup).map(s => `<button data-lk="${s}" class="${o.asset === s ? "on" : ""}">${s.replace("peanuts-horizontal-", "")}</button>`).join("")}</div>`;
   if (k === "pattern") h += `<h4>Colour</h4><div class="sw">${["#14532D", "#7FC796", "#B3261E", "#E8A33D", "#16130E", "#F6F1E7"].map(x => `<button class="s ${hexU(o.pat.colour) === x ? "on" : ""}" data-pc="${x}" style="background:${x}" title="${x}"></button>`).join("")}</div>`;
   if (k === "qr") h += `<p class="hint">Holds ${S.qrMode === "url" ? "the website" : "your contact card"} — change it in Your details. Test it with a phone before printing.</p>`;
   h += `<h4>Opacity</h4><input type="range" min="5" max="100" value="${Math.round((o.opacity ?? 1) * 100)}" id="op">`;
-  h += `<h4>Arrange</h4><div class="row"><button data-z="up">Forward</button><button data-z="down">Back</button><button data-z="dup">Duplicate</button><button data-z="centre">Centre</button><button data-z="del" class="warn">Delete</button></div>`;
+  h += `<h4>Arrange</h4><div class="row"><button data-z="up">Forward</button><button data-z="down">Back</button><button data-z="dup">Duplicate</button><button data-z="centre">Centre</button><button data-z="lock">${o.locked2 ? "Unlock" : "Lock"}</button><button data-z="del" class="warn">Delete</button></div>`;
   P.innerHTML = h; bindSw();
   $$("#props [data-style]").forEach(b => b.onclick = () => { const st = KIT.styles[b.dataset.style]; const ratio = o.fontSize / ((KIT.styles[o.styleId] || st).size * TYPE());
     o.set({ styleId: b.dataset.style, fontFamily: st.font, fontWeight: st.weight, fontStyle: st.italic ? "italic" : "normal", charSpacing: st.track, lineHeight: st.lh, fill: st.colour, fontSize: st.size * TYPE() * ratio, text: st.upper ? o.text.toUpperCase() : o.text }); commit(); });
@@ -435,6 +486,7 @@ function refreshProps() {
   const op = $("#op"); if (op) op.oninput = () => { o.set("opacity", op.value / 100); cv().requestRenderAll(); }, op && (op.onchange = commit);
   $$("#props [data-z]").forEach(b => b.onclick = () => {
     const c = cv(), z = b.dataset.z;
+    if (z === "lock") { lockObj(o, !o.locked2); }
     if (z === "up") c.bringForward(o); if (z === "down") c.sendBackwards(o);
     if (z === "del") { c.remove(o); c.discardActiveObject(); }
     if (z === "centre") { const t = trimU(); const e = edges(o); o.left += t.x + t.w / 2 - e.c; o.setCoords(); }
@@ -442,6 +494,7 @@ function refreshProps() {
     commit();
   });
 }
+function lockObj(o, on) { o.locked2 = on; o.set({ lockMovementX: on, lockMovementY: on, lockScalingX: on, lockScalingY: on, lockRotation: on, hasControls: !on, borderDashArray: on ? [4, 3] : null }); }
 function swatches(cur, target, allowNone) {
   return (allowNone ? `<button class="s none ${!cur || cur === "transparent" ? "on" : ""}" data-sw="transparent" data-t="${target}" title="None">⌀</button>` : "")
     + KIT.colours.map(c => `<button class="s ${hexU(cur) === c.hex ? "on" : ""}" data-sw="${c.hex}" data-t="${target}" style="background:${c.hex}" title="${c.name}"></button>`).join("");
@@ -451,6 +504,7 @@ function bindSw() {
     const c = cv(), o = c.getActiveObject(), v = b.dataset.sw, t = b.dataset.t;
     if (t === "bg") c.backgroundColor = v;
     else if (t === "icon") { o.setElement(IMG[`icon:${o.asset}:${v}`]); o.colour = v; }
+    else if (t === "motif") { const w = o.getScaledWidth(); o.setElement(IMG[`motif:${o.asset}:${v}`]); o.scaleToWidth(w); o.colour = v; }
     else o.set(t, v);
     commit();
   });
@@ -470,92 +524,103 @@ function isBackdrop(o) { const t = trimU(); const e = edges(o); return o.kind ==
 function score() {
   clearTimeout(score.t); score.t = setTimeout(score.now, 60);
 }
-score.now = function () {
+score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · contrast 15 · fonts+colours 15 · text floor 10 · alignment 10 · breathing room 10
   if (!S.pages.length) return;
   const s = safeU(), t = trimU(), u = U(), digital = S.F.unit === "px";
-  const minPt = digital ? (S.F.id === "signature" ? 11 : 20) : 6; // px on screens, pt on paper
-  let n = 0, inSafe = 0, small = [], lowC = [], fonts = new Set(), sizes = new Set(), accents = new Set(), logoOK = 0, logoN = 0, clearOK = true, aligned = 0, alignN = 0, objCount = 0, festive = !!S.festive, green = false, usesQR = false;
+  const floor = digital ? (S.F.id === "signature" ? 11 : 28) : (S.F.family === "small" ? 5 : 6); // px on screens, pt on paper
+  const logoMin = digital ? 40 : 4 * MM2PT;                                                      // logo / symbol height
+  let n = 0, inSafe = 0, small = 0, lowC = 0, textN = 0, fonts = new Set(), colours = new Set(), logoN = 0, logoMinOK = 0, clearOK = true,
+      aligned = 0, alignN = 0, maxEls = 0, festive = !!S.festive, coverage = 0, used = new Set(), websiteBeside = false;
   const warns = [];
+  const website = (fieldText("website") || "").toLowerCase();
   S.pages.forEach((c, pi) => {
-    const objs = c.getObjects(); objCount += objs.length;
-    const ed = objs.map(edges);
+    const objs = c.getObjects(); const ed = objs.map(edges); let els = 0, area = 0;
+    if (/#B3261E/i.test(c.backgroundColor || "")) festive = true;
+    const bgHex = hexU(c.backgroundColor || "#FFFFFF"); if (!FREE.has(bgHex)) colours.add(bgHex);
     objs.forEach((o, i) => {
+      used.add(o.kind === "logo" ? "lockup" : o.kind);
       if (o.kind === "pattern" && FESTIVE_PATTERNS.has(o.pat.name)) festive = true;
       if (o.kind === "motif") festive = true;
-      if (o.kind === "qr") usesQR = true;
-      const col = [o.fill, o.stroke, o.colour].filter(x => typeof x === "string" && x.startsWith("#")).map(hexU);
-      col.forEach(x => { if (!NEUTRAL.has(x)) accents.add(x); if (x === "#14532D" || x === "#0D2419") green = true; });
-      if (/#14532D|#0D2419/i.test(c.backgroundColor || "")) green = true;
-      if (o.kind === "logo" || o.kind === "symbol") green = green || /colour|green/.test(o.variant || "");
+      if (o.kind !== "logo" && o.kind !== "symbol" && o.kind !== "upload") [o.fill, o.stroke, o.colour].filter(x => typeof x === "string" && x.startsWith("#")).map(hexU).forEach(x => { if (!FREE.has(x)) colours.add(x); });
+      if (o.kind === "pattern" && o.pat) colours.add(hexU(o.pat.colour));
       if (isBackdrop(o)) return;
-      const e = ed[i]; n++;
+      const e = ed[i]; n++; els++; area += e.w * e.h;
       const inside = e.l >= s.x - 0.3 * u && e.r <= s.x + s.w + 0.3 * u && e.t >= s.y - 0.3 * u && e.b <= s.y + s.h + 0.3 * u;
       if (inside) inSafe++; else warns.push(`${S.F.pages[pi]}: something sits outside the safe line — the printer may trim it`);
       if (o.kind === "text") {
-        const pt = o.fontSize * (o.scaleY || 1); // canvas units = pt (paper) or px (screens)
-        fonts.add(o.fontFamily); sizes.add(Math.round(pt * 2) / 2);
-        if (pt < minPt - 0.01) small.push(o);
+        textN++; const sz = o.fontSize * (o.scaleY || 1);
+        fonts.add(o.fontFamily);
+        if (sz < floor - 0.01) small++;
+        const big = digital ? sz >= 24 * (S.F.id === "signature" ? 0.5 : 1) : sz >= 18;
         const cr = contrast(hexU(o.fill), hexU(bgUnder(c, o)));
-        if (cr < 3) lowC.push(o);
+        if (cr < (big ? 3 : 4.5)) lowC++;
+        if (website && o.text && o.text.toLowerCase().includes(website)) objs.forEach((x, j) => { if (x.kind !== "logo") return; const f = ed[j];
+          const vOver = e.t < f.b && e.b > f.t, gap = Math.min(Math.abs(e.l - f.r), Math.abs(f.l - e.r)); if (vOver && gap < f.h * 2) websiteBeside = true; });
       }
       if (o.kind === "logo" || o.kind === "symbol") {
         logoN++;
-        const wmm = e.w / u, min = o.kind === "logo" ? (digital ? S.F.W * 0.18 : 18) : (digital ? S.F.W * 0.05 : 5);
-        if (wmm >= min - 0.01) logoOK++; else warns.push(`${S.F.pages[pi]}: the ${o.kind === "logo" ? "logo" : "symbol"} is too small to read (${wmm.toFixed(1)} mm; keep it ${min.toFixed(0)} mm+)`);
-        const pad = e.h * 0.15;
+        if (e.h >= logoMin - 0.01) logoMinOK++; else warns.push(`${S.F.pages[pi]}: the ${o.kind === "logo" ? "logo" : "symbol"} is too small (keep it ${digital ? "40 px" : "4 mm"} tall or more)`);
+        const pad = o.kind === "logo" ? e.h : e.h * 0.25;   // lockup: clear space = the symbol's height
         objs.forEach((x, j) => { if (j === i || isBackdrop(x)) return; const f = ed[j];
-          const enclosing = f.l <= e.l && f.r >= e.r && f.t <= e.t && f.b >= e.b; if (enclosing) return;
-          if (f.l < e.r + pad && f.r > e.l - pad && f.t < e.b + pad && f.b > e.t - pad) { clearOK = false; } });
+          if (f.l <= e.l && f.r >= e.r && f.t <= e.t && f.b >= e.b) return;            // a panel it sits on
+          if (f.l < e.r + pad && f.r > e.l - pad && f.t < e.b + pad && f.b > e.t - pad) clearOK = false; });
       }
       alignN++;
       const lines = [t.x + t.w / 2, s.x, s.x + s.w];
       const ok = [e.l, e.c, e.r].some(v => lines.some(L => Math.abs(L - v) < 0.6 * u)) || ed.some((f, j) => j !== i && !isBackdrop(objs[j]) && [["l", "l"], ["c", "c"], ["r", "r"]].some(([a, b]) => Math.abs(e[a] - f[b]) < 0.6 * u));
       if (ok) aligned++;
     });
+    maxEls = Math.max(maxEls, els); coverage = Math.max(coverage, area / (t.w * t.h));
   });
-  if (!clearOK) warns.push("Give the logo some room — something is touching its clear space");
-  if (small.length) warns.push(`${small.length} text${small.length > 1 ? "s are" : " is"} under ${digital ? minPt + " px" : "6 pt"} — too small to read when printed`);
-  if (lowC.length) warns.push(`${lowC.length} text${lowC.length > 1 ? "s" : ""} hard to read on ${lowC.length > 1 ? "their" : "its"} background — pick a darker / lighter colour`);
-  if (accents.size > 2) warns.push(`${accents.size} accent colours — two is the brand's limit`);
-  if (sizes.size > 5) warns.push(`${sizes.size} type sizes — four or five reads calmer`);
+  const stationery = S.F.family !== "display";
+  if (!clearOK) warns.push("Give the logo room — keep a symbol's height clear all round it");
+  if (websiteBeside) warns.push("Move the website away from the logo — they never sit side by side");
+  if (small) warns.push(`${small} text${small > 1 ? "s are" : " is"} under ${floor} ${digital ? "px" : "pt"} — too small to read`);
+  if (lowC) warns.push(`${lowC} text${lowC > 1 ? "s are" : " is"} hard to read on ${lowC > 1 ? "their" : "its"} background`);
+  if (fonts.size > 2) warns.push("More than two fonts");
+  if (colours.size > 3) warns.push(`${colours.size} colours in use — keep it to three (paper is free)`);
+  if (stationery && coverage > 0.45) warns.push("It's getting busy — stationery breathes best with half the face empty");
+  const fr = (a, b) => b ? a / b : 1;
+  const alignFrac = fr(aligned, alignN);
   const parts = [
-    ["Inside the safe line", 20, n ? inSafe / n : 1],
-    ["The logo is there and readable", 15, logoN ? logoOK / logoN : 0],
-    ["The logo has room to breathe", 10, logoN ? (clearOK ? 1 : 0) : 0],
-    ["Every word big enough", 15, n ? 1 - Math.min(1, small.length / Math.max(1, sizes.size)) : 1],
-    ["Easy to read (contrast)", 15, lowC.length ? Math.max(0, 1 - lowC.length * 0.34) : 1],
-    ["Two fonts, few sizes", 10, (fonts.size <= 2 ? 0.6 : 0) + (sizes.size <= 5 ? 0.4 : 0.15)],
-    ["Two colours at most", 5, accents.size <= 2 ? 1 : 0.3],
-    ["Lined up", 10, alignN ? aligned / alignN : 1],
+    ["Inside the safe line", 20, fr(inSafe, n)],
+    ["Logo there, big enough, with room", 20, logoN ? 0.4 + 0.3 * fr(logoMinOK, logoN) + 0.3 * (clearOK ? 1 : 0) : 0],
+    ["Easy to read (contrast)", 15, textN ? 1 - Math.min(1, lowC / textN * 2) : 1],
+    ["Two fonts, three colours", 15, (fonts.size <= 2 ? 0.5 : 0) + (colours.size <= 3 ? 0.5 : colours.size === 4 ? 0.2 : 0)],
+    ["Every word big enough", 10, textN ? 1 - Math.min(1, small / textN * 2) : 1],
+    ["Lined up", 10, alignFrac >= 0.8 ? 1 : alignFrac / 0.8],
+    ["Room to breathe", 10, stationery ? (coverage <= 0.45 ? 1 : Math.max(0, 1 - (coverage - 0.45) * 3)) : 1],
   ];
   const total = Math.round(parts.reduce((a, [, w, v]) => a + w * Math.max(0, Math.min(1, v)), 0));
-  const ready = total >= 90 && !warns.length;
+  const uniq = [...new Set(warns)];
+  const ready = total >= 90 && !uniq.length;
+  const cards = gallery().filter(g => g.snap && g.snap.format === "card").length;
   const badges = [
-    ["Print-ready!", ready, "90+ and nothing to fix"],
-    ["Minimalist", objCount / S.pages.length <= 7 && accents.size <= 1, "few pieces, one accent"],
-    ["Festive", festive, "a festive border or motif"],
-    ["Green thumb", green, "uses the Peanuts green"],
-    ["Sharp lines", alignN > 0 && aligned === alignN, "every piece lined up"],
-    ["Type master", sizes.size <= 3 && fonts.size <= 2, "three sizes or fewer"],
-    ["Connected", usesQR, "has a QR code"],
+    ["Print-ready!", ready, "90+, bleed filled, nothing to fix"],
+    ["Minimalist", maxEls <= 5, "five pieces or fewer"],
+    ["Festive", festive, "a festive template, border or motif"],
+    ["Clean lines", alignN > 0 && aligned === alignN, "every piece lined up"],
+    ["Card shark", cards >= 5, "five visiting cards saved"],
+    ["Full kit", ["lockup", "symbol", "pattern", "icon"].every(k => used.has(k)), "used the lockup, symbol, a pattern and an icon"],
   ];
-  // draw
-  const stars = Math.round(total / 20 * 2) / 2;
+  const stars = total >= 90 ? 5 : total >= 75 ? 4 : total >= 60 ? 3 : total >= 40 ? 2 : 1;
   $("#scoreNum").textContent = total;
   $("#ring").style.setProperty("--p", total);
   $("#ring").classList.toggle("ready", ready);
-  $("#stars").innerHTML = [1, 2, 3, 4, 5].map(i => `<i class="${stars >= i ? "f" : stars >= i - 0.5 ? "h" : ""}">★</i>`).join("");
+  $("#stars").innerHTML = [1, 2, 3, 4, 5].map(i => `<i class="${stars >= i ? "f" : ""}">★</i>`).join("");
   $("#parts").innerHTML = parts.map(([l, w, v]) => `<li class="${v >= 0.999 ? "ok" : v > 0.5 ? "mid" : "no"}"><span>${l}</span><b>${Math.round(w * Math.max(0, Math.min(1, v)))}/${w}</b></li>`).join("");
-  $("#warns").innerHTML = [...new Set(warns)].slice(0, 5).map(w => `<li>${w}</li>`).join("") || `<li class="good">Nothing to fix.</li>`;
-  $("#badges").innerHTML = badges.map(([l, on, why]) => `<span class="badge ${on ? "on" : ""}" title="${why}">${on ? "✓ " : ""}${l}</span>`).join("");
+  $("#warns").innerHTML = uniq.slice(0, 5).map(w => `<li>${w}</li>`).join("") || `<li class="good">Nothing to fix.</li>`;
+  const prev = S.badgesOn || {}; S.badgesOn = {};
+  $("#badges").innerHTML = badges.map(([l, on, why]) => { S.badgesOn[l] = on; return `<span class="badge ${on ? "on" : ""}" title="${why}">${on ? "✓ " : ""}${l}</span>`; }).join("");
+  if (S.touched) badges.forEach(([l, on]) => { if (on && !prev[l] && l !== "Print-ready!") toast(`Badge: ${l}!`); });
   if (ready && !S.lastPrintReady && S.touched) confetti();
-  S.lastPrintReady = ready; S.lastScore = total; S.lastReady = ready;
+  S.lastPrintReady = ready; S.lastScore = total; S.lastReady = ready; S.lastWarns = uniq;
 };
 
 // confetti in the kit's colours (no library)
 function confetti() {
   const cvs = $("#confetti"), g = cvs.getContext("2d"); cvs.width = innerWidth; cvs.height = innerHeight; cvs.style.display = "block";
-  const cols = ["#14532D", "#7FC796", "#E8A33D", "#B3261E", "#F6F1E7"], P = [];
+  const cols = ["#14532D", "#E8A33D", "#14532D", "#E8A33D", "#7FC796"], P = []; // Brand: green + amber
   const ox = innerWidth - 160, oy = 140;
   for (let i = 0; i < 160; i++) P.push({ x: ox, y: oy, vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 12 - 2, r: Math.random() * 6 + 3, c: cols[i % cols.length], a: Math.random() * 6, s: Math.random() < 0.5 });
   let f = 0; (function step() { g.clearRect(0, 0, cvs.width, cvs.height);
@@ -567,9 +632,20 @@ function confetti() {
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3200); }
 
 // ---------------------------------------------------------------- surprise me
-function surprise() {
-  const list = recipesFor(S.F); let i; do { i = Math.floor(Math.random() * list.length); } while (list.length > 1 && list[i].label === S.recipe);
-  applyRecipe(i); toast(`Surprise: “${list[i].label}”`);
+function surprise() { // Brand's rule: random template, random allowed ground, pattern on/off — re-roll below 75
+  const list = templatesFor(S.F);
+  for (let tries = 0; tries < 12; tries++) {
+    const i = Math.floor(Math.random() * list.length); if (list.length > 1 && list[i].label === S.recipe) continue;
+    applyRecipe(i);
+    const grounds = ["paper", "ivory", "green", "deep", ...(list[i].festive ? ["sindoor"] : [])].map(COLHEX);
+    if (Math.random() < 0.5) { const g = grounds[Math.floor(Math.random() * grounds.length)]; S.pages.forEach(c => { if (!/#14532D|#0D2419|#B3261E/i.test(c.backgroundColor)) c.backgroundColor = g; }); }
+    if (Math.random() < 0.3 && S.F.unit === "mm") { const c = S.pages[0], t = trimU(), b = bleedMM() * U();
+      const pat = makePattern(["jaali", "dots", "weave"][Math.floor(Math.random() * 3)], /#14532D|#0D2419|#B3261E/i.test(c.backgroundColor) ? "#F6F1E7" : "#14532D", 0, 0, t.w + 2 * b, t.h + 2 * b, Math.max(0.5, S.F.W / 105), 0.07);
+      if (pat) c.insertAt(pat, 0); }
+    S.pages.forEach(c => c.requestRenderAll());
+    score.now();
+    if (S.lastScore >= 75) { pushHist(); toast(`Surprise: “${list[i].label}” · ${S.lastScore}/100`); return; }
+  }
 }
 
 // ---------------------------------------------------------------- gallery (this browser only)
@@ -594,7 +670,7 @@ function renderGallery() {
 // ---------------------------------------------------------------- export
 const slug = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 function fileBase() { const d = new Date(); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return `peanuts-${slug(KIT.formats.find(f => f.id === S.F.id).name)}-${slug(fieldText("name")) || "design"}-${iso}`; }
+  return `${slug(S.F.id)}-${slug(fieldText("name")) || "design"}-${iso}`; }
 function download(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -606,16 +682,20 @@ async function withUnitView(c, fn) { // temporarily render at zoom 1 with no gui
   c.setViewportTransform([1, 0, 0, 1, 0, 0]); c.setDimensions({ width: p.w, height: p.h }, { backstoreOnly: false });
   try { return await fn(); } finally { c.setDimensions({ width: w, height: h }); c.setZoom(z); c._exporting = false; if (act) c.setActiveObject(act); c.requestRenderAll(); }
 }
-async function pagePNG(c) {
-  const t = trimU(), mul = S.F.unit === "mm" ? 300 / 72 : (S.F.id === "signature" ? 2 : 1);
-  return withUnitView(c, async () => { c.renderAll(); return c.toDataURL({ format: "png", multiplier: mul, left: t.x, top: t.y, width: t.w, height: t.h, enableRetinaScaling: false }); });
+async function pagePNG(c, withBleed, mulOverride) {
+  const t = trimU(), p = pageSizeU(), mul = mulOverride || (S.F.unit === "mm" ? 300 / 72 : (S.F.id === "signature" ? 2 : 1));
+  const r = withBleed ? { left: 0, top: 0, width: p.w, height: p.h } : { left: t.x, top: t.y, width: t.w, height: t.h };
+  return withUnitView(c, async () => { c.renderAll(); return c.toDataURL({ format: "png", multiplier: mul, ...r, enableRetinaScaling: false }); });
 }
 async function exportPNG() {
   const base = fileBase(); const out = [];
   for (let i = 0; i < S.pages.length; i++) {
-    const url = await pagePNG(S.pages[i]); const blob = await (await fetch(url)).blob();
-    const name = base + (S.pages.length > 1 ? "-" + slug(S.F.pages[i]) : "") + ".png";
-    out.push({ name, blob });
+    const side = S.pages.length > 1 ? "-" + slug(S.F.pages[i]) : "";
+    if (S.F.unit === "mm") { // Brand: a 300 dpi print PNG WITH bleed, plus a screen PNG without it (1600 px long side)
+      const pr = await pagePNG(S.pages[i], bleedMM() > 0); out.push({ name: `${base}${side}-print-300dpi.png`, blob: await (await fetch(pr)).blob() });
+      const t = trimU(), sc = 1600 / Math.max(t.w, t.h);
+      const sr = await pagePNG(S.pages[i], false, sc); out.push({ name: `${base}${side}-screen.png`, blob: await (await fetch(sr)).blob() });
+    } else { const url = await pagePNG(S.pages[i]); out.push({ name: base + side + ".png", blob: await (await fetch(url)).blob() }); }
   }
   for (const f of out) { download(f.blob, f.name); await new Promise(r => setTimeout(r, 450)); }
   window.__lastExport = out; toast(`Downloaded ${out.length} PNG${out.length > 1 ? "s" : ""} at ${S.F.unit === "mm" ? "300 dpi" : "full size"}.`);
@@ -627,13 +707,13 @@ async function exportPDF() {
   const { PDFDocument, pushGraphicsState, popGraphicsState, concatTransformationMatrix } = PDFLib;
   const doc = await PDFDocument.create(); doc.registerFontkit(fontkit);
   doc.setTitle(`Peanuts Retail — ${S.F.name}`); doc.setCreator("Peanuts Brand Studio"); doc.setProducer("Peanuts Brand Studio");
-  const FK = { "Newsreader|400|normal": "news-400", "Newsreader|300|normal": "news-300", "Newsreader|300|italic": "news-300i", "Newsreader|400|italic": "news-300i",
-    "Hanken Grotesk|400|normal": "hanken-400", "Hanken Grotesk|500|normal": "hanken-500", "Hanken Grotesk|600|normal": "hanken-600", "Hanken Grotesk|700|normal": "hanken-600" };
+  const FK = { "Newsreader|400|normal": "news-400", "Newsreader|300|normal": "news-300", "Newsreader|300|italic": "news-300i", "Newsreader|400|italic": "news-400i",
+    "Hanken Grotesk|400|normal": "hanken-400", "Hanken Grotesk|500|normal": "hanken-500", "Hanken Grotesk|600|normal": "hanken-600", "Hanken Grotesk|700|normal": "hanken-700" };
   const fontCache = {};
   const fontFor = async o => { const k = FK[`${o.fontFamily}|${o.fontWeight}|${o.fontStyle}`] || (o.fontFamily === "Newsreader" ? "news-400" : "hanken-400");
     if (!fontCache[k]) fontCache[k] = await doc.embedFont(b64bytes(FONTS_B64[k]), { subset: false }); return fontCache[k]; };
   const pngCache = {};
-  const B = bleedMM() * MM2PT, SLUG = 8 * MM2PT, TW = S.F.W * MM2PT, TH = S.F.H * MM2PT;
+  const B = bleedMM() * MM2PT, SLUG = 9 * MM2PT, TW = S.F.W * MM2PT, TH = S.F.H * MM2PT;
   const PW = TW + 2 * (B + SLUG), PH = TH + 2 * (B + SLUG);
   for (let pi = 0; pi < S.pages.length; pi++) {
     const c = S.pages[pi], page = doc.addPage([PW, PH]);
@@ -677,7 +757,7 @@ async function exportPDF() {
         continue;
       }
       if (o.kind === "qr") { // vector squares
-        const mat = qrMatrix(), n = mat.length, s = o.width / n, dark = o.variant === "dark";
+        const mat = qrMatrix(o.qrMode), n = mat.length, s = o.width / n, dark = o.variant === "dark";
         const flip = mul(m, [1, 0, 0, -1, 0, 0]);
         inM(flip, () => {
           page.drawRectangle({ x: -o.width / 2, y: -o.height / 2, width: o.width, height: o.height, color: rgb(dark ? "#F6F1E7" : "#FFFFFF"), opacity: op });
@@ -702,7 +782,7 @@ async function exportPDF() {
     const x0 = SLUG + B, y0 = SLUG + B, x1 = x0 + TW, y1 = y0 + TH, g = B + 1, len = 5 * MM2PT;
     for (const [x, sx] of [[x0, -1], [x1, 1]]) for (const [y, sy] of [[y0, -1], [y1, 1]]) { mk(x + sx * g, y, x + sx * (g + len), y); mk(x, y + sy * g, x, y + sy * (g + len)); }
     const f = await fontFor({ fontFamily: "Hanken Grotesk", fontWeight: 400, fontStyle: "normal" });
-    const note = `Peanuts Retail · ${S.F.name} · ${S.F.pages[pi]} · trim ${S.F.W} × ${S.F.H} mm · 3 mm bleed · fonts embedded · RGB — please proof in CMYK before the run`;
+    const note = `Peanuts Retail · ${S.F.label} · ${S.F.pages[pi]} · trim ${S.F.W} × ${S.F.H} mm · ${S.F.bleed} mm bleed · fonts embedded · RGB file · ask the printer to convert to CMYK; green = #14532D`;
     let sz = 5; while (f.widthOfTextAtSize(note, sz) > PW - 4 && sz > 3) sz -= 0.25;
     page.drawText(note, { x: 2, y: 2.5, size: sz, font: f, color: PDFLib.rgb(0.35, 0.35, 0.35) });
   }
@@ -714,7 +794,9 @@ async function exportPDF() {
 
 // ---------------------------------------------------------------- boot
 async function boot() {
-  $("#format").innerHTML = KIT.formats.map(f => `<option value="${f.id}">${f.name} — ${f.note}</option>`).join("");
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  Object.assign(fabric.Object.prototype, { cornerSize: coarse ? 22 : 11, touchCornerSize: 44, transparentCorners: false, cornerColor: "#FFFFFF", cornerStrokeColor: "#14532D", borderColor: "#14532D", cornerStyle: "circle", padding: 2 });
+  $("#format").innerHTML = KIT.formats.map(f => `<option value="${f.id}">${f.label}</option>`).join("");
   await preload();
   renderForm(); renderElements(); renderGallery();
   const last = store.get("last", null);
@@ -738,6 +820,6 @@ async function boot() {
     else if (o && e.key.startsWith("Arrow")) { e.preventDefault(); const st = (e.shiftKey ? 1 : 0.25) * U(); if (e.key === "ArrowLeft") o.left -= st; if (e.key === "ArrowRight") o.left += st; if (e.key === "ArrowUp") o.top -= st; if (e.key === "ArrowDown") o.top += st; o.setCoords(); c.requestRenderAll(); clearTimeout(boot.k); boot.k = setTimeout(commit, 300); }
   });
   document.body.classList.add("ready");
-  window.studio = { S, setFormat, buildCanvases, applyRecipe, exportPNG, exportPDF, recipesFor, restore, snapshot, liveFields, renderTemplateList, renderForm, store };
+  window.studio = { S, setFormat, buildCanvases, applyRecipe, exportPNG, exportPDF, recipesFor: templatesFor, templatesFor, restore, snapshot, liveFields, renderTemplateList, renderForm, store };
 }
 boot();

@@ -15,11 +15,13 @@ const libs = ["node_modules/fabric/dist/fabric.min.js", "node_modules/pdf-lib/di
   .map(p => R(p).toString().replace(/<\/script/gi, "<\\/script")).join("\n;\n");
 let html = R("src/page.html").toString();
 const rep = (k, v) => { if (!html.includes(k)) throw new Error("missing " + k); html = html.split(k).join(v); };
-rep("@@LOCKUP_WHITE@@", assets.lockup["peanuts-horizontal-white"] || "");
+rep("@@LOCKUP_LIGHT@@", assets.lockup["peanuts-horizontal-colour-on-light"] || "");
+const brandJSON = readFileSync(join(ASSET_DIR, "..", "templates.json"), "utf8");
+rep("@@BRAND@@", `const BRAND=${JSON.stringify(JSON.parse(brandJSON))};`);
 rep("@@LIBS@@", libs);
 rep("@@DATA@@", `const ASSETS=${JSON.stringify(assets)};const FONTS_B64=${JSON.stringify(fonts)};`);
 rep("@@KIT@@", R("src/kit.js").toString()); rep("@@TEMPLATES@@", R("src/templates.js").toString()); rep("@@APP@@", R("src/app.js").toString());
 if (/@@[A-Z_]+@@/.test(html)) throw new Error("placeholder left");
 mkdirSync(new URL("dist/", import.meta.url), { recursive: true });
 writeFileSync(new URL("dist/brand-studio.html", import.meta.url), html);
-console.log("dist/brand-studio.html", Math.round(html.length / 1024), "KB · assets:", Object.entries(assets).map(([k, v]) => k + " " + Object.keys(v).length).join(", "));
+console.log("templates from Brand:", JSON.parse(brandJSON).templates.length, "·", "dist/brand-studio.html", Math.round(html.length / 1024), "KB · assets:", Object.entries(assets).map(([k, v]) => k + " " + Object.keys(v).length).join(", "));

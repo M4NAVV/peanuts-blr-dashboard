@@ -1,53 +1,33 @@
-// Peanuts Brand Studio — the kit: colours, type presets, formats. Brand owns these values (agents/brand/brand-studio).
-const KIT = {
-  colours: [
-    { id: "green", name: "Green", hex: "#14532D" },
-    { id: "deep", name: "Deep green", hex: "#0D2419" },
-    { id: "leaf", name: "Leaf", hex: "#7FC796" },
-    { id: "ivory", name: "Ivory", hex: "#F6F1E7" },
-    { id: "ink", name: "Ink", hex: "#16130E" },
-    { id: "sindoor", name: "Sindoor", hex: "#B3261E" },
-    { id: "amber", name: "Amber", hex: "#E8A33D" },
-    { id: "paper", name: "Paper", hex: "#FFFFFF" },
-    { id: "quiet", name: "Quiet grey", hex: "#7A7466" },
-    { id: "hair", name: "Hairline", hex: "#DCD5C6" },
-  ],
-  // text presets: family, weight, italic, size (pt at the format's type scale), tracking (1/1000 em), upper, colour
-  styles: {
-    name:     { label: "Name",        font: "Newsreader", weight: 400, italic: false, size: 11,  track: -5,  upper: false, colour: "#14532D", lh: 1.1 },
-    title:    { label: "Title",       font: "Hanken Grotesk", weight: 500, italic: false, size: 6, track: 200, upper: true, colour: "#7A7466", lh: 1.2 },
-    body:     { label: "Body",        font: "Hanken Grotesk", weight: 400, italic: false, size: 6.8, track: 0, upper: false, colour: "#16130E", lh: 1.55 },
-    small:    { label: "Small print", font: "Hanken Grotesk", weight: 400, italic: false, size: 6, track: 10, upper: false, colour: "#7A7466", lh: 1.5 },
-    headline: { label: "Headline",    font: "Newsreader", weight: 300, italic: false, size: 24, track: -10, upper: false, colour: "#14532D", lh: 1.05 },
-    italic:   { label: "Italic note", font: "Newsreader", weight: 300, italic: true, size: 10, track: 0, upper: false, colour: "#14532D", lh: 1.3 },
-    label:    { label: "Label caps",  font: "Hanken Grotesk", weight: 600, italic: false, size: 6.5, track: 240, upper: true, colour: "#14532D", lh: 1.2 },
-  },
-  // print formats in mm (trim). digital in px (unit "px"). two-sided formats list their page names.
-  formats: [
-    { id: "card", name: "Visiting card", w: 55, h: 85, unit: "mm", pages: ["Front", "Back"], family: "small", note: "55 × 85 mm portrait" },
-    { id: "letterhead", name: "Letterhead", w: 210, h: 297, unit: "mm", pages: ["Page"], family: "sheet", note: "A4" },
-    { id: "slip", name: "Compliments slip", w: 210, h: 99, unit: "mm", pages: ["Slip"], family: "sheet", note: "210 × 99 mm" },
-    { id: "envelope", name: "Envelope DL", w: 220, h: 110, unit: "mm", pages: ["Front"], family: "sheet", note: "220 × 110 mm" },
-    { id: "idcard", name: "ID card", w: 54, h: 86, unit: "mm", pages: ["Front", "Back"], family: "small", note: "CR80 portrait" },
-    { id: "badge", name: "Name badge", w: 76, h: 38, unit: "mm", pages: ["Badge"], family: "small", note: "76 × 38 mm" },
-    { id: "greeting", name: "Festive greeting card", w: 105, h: 148, unit: "mm", pages: ["Front", "Inside"], family: "display", note: "A6 portrait" },
-    { id: "thanks", name: "Thank-you card", w: 148, h: 105, unit: "mm", pages: ["Front", "Back"], family: "display", note: "A6 landscape" },
-    { id: "tent", name: "Table tent / shelf talker", w: 100, h: 140, unit: "mm", pages: ["Face"], family: "display", note: "100 × 140 mm face" },
-    { id: "poster", name: "A4 poster", w: 210, h: 297, unit: "mm", pages: ["Poster"], family: "display", note: "A4" },
-    { id: "insta", name: "Instagram post", w: 1080, h: 1350, unit: "px", pages: ["Post"], family: "display", note: "1080 × 1350 px" },
-    { id: "status", name: "WhatsApp status", w: 1080, h: 1920, unit: "px", pages: ["Status"], family: "display", note: "1080 × 1920 px" },
-    { id: "signature", name: "Email signature", w: 600, h: 150, unit: "px", pages: ["Signature"], family: "signature", note: "600 × 150 px" },
-  ],
-  BLEED_MM: 3, SAFE_MM: 4, PX_PER_VMM: 10, // digital formats: 10 px = one "virtual mm" so templates share one ruler
-  fields: [
-    { id: "name", label: "Name", ph: "Your Name" },
-    { id: "title", label: "Title", ph: "Designation" },
-    { id: "phone", label: "Phone", ph: "+91 00000 00000" },
-    { id: "email", label: "Email", ph: "name@peanutsretail.com" },
-    { id: "office", label: "Store / office", ph: "Peanuts Retail Private Limited" },
-    { id: "address", label: "Address", ph: "Shantiniketan Complex, Sevoke Road, Siliguri 734001", area: true },
-    { id: "website", label: "Website", ph: "peanutsretail.com" },
+// Peanuts Brand Studio — the kit. Brand owns it: colours, text presets, formats, defaults and the starter templates come
+// from Brand's templates.json (agents/brand/brand-studio, embedded at build as BRAND). This file only adapts names.
+/* global BRAND */
+const KIT = (() => {
+  const B = BRAND;
+  const NAMES = { green: "Green", deep: "Deep green", leaf: "Leaf", ivory: "Ivory", ink: "Ink", sindoor: "Sindoor", amber: "Amber",
+    paper: "Paper", quiet: "Quiet grey", hair: "Hairline", white: "White" };
+  const colours = Object.entries(B.colours).map(([id, hex]) => ({ id, name: NAMES[id] || id, hex: hex.toUpperCase() }));
+  const LABEL = { name: "Name", title: "Title", small: "Contact line", address: "Address", headline: "Headline", stress: "Stress (italic)", body: "Body", label: "Label caps" };
+  const LH = { name: 1.1, title: 1.25, small: 1.45, address: 1.45, headline: 1.05, stress: 1.05, body: 1.45, label: 1.2 };
+  const styles = {};
+  for (const [id, s] of Object.entries(B.styles)) styles[id] = { label: LABEL[id] || id, font: s.font, weight: s.weight, italic: !!s.italic, size: s.size,
+    track: Math.round((s.tracking || 0) * 1000), upper: s.case === "upper", colour: (B.colours[s.color] || "#16130E").toUpperCase(), lh: LH[id] || 1.3 };
+  // our own recipes use two extra names; map them onto Brand's presets
+  styles.italic = { ...styles.stress, label: "Italic note", colour: (B.colours.green).toUpperCase(), size: 10, lh: 1.3 };
+  const FAM = { card: "small", idcard: "small", badge: "small", letterhead: "sheet", slip: "sheet", envelope: "sheet", signature: "signature" };
+  const formats = Object.entries(B.formats).map(([id, f]) => ({ id, name: f.label.replace(/\s+[\d.]+×[\d.]+.*$/, "").replace(/ A4$| A6$/, "") || f.label,
+    label: f.label, w: f.w, h: f.h, unit: f.unit, bleed: f.bleed, safe: f.safe, pages: f.pages.map(p => p[0].toUpperCase() + p.slice(1)), pageKeys: f.pages,
+    family: FAM[id] || "display", note: f.label }));
+  const D = B.defaults || {};
+  const fields = [
+    { id: "name", label: "Name", ph: D.name || "Your Name" },
+    { id: "title", label: "Title", ph: D.title || "Designation" },
+    { id: "phone", label: "Phone", ph: D.phone || "+91 00000 00000" },
+    { id: "email", label: "Email", ph: D.email || "name@peanutsretail.com" },
+    { id: "office", label: "Store / office", ph: D.office || "Peanuts Retail Private Limited" },
+    { id: "address", label: "Address", ph: D.address || "", area: true },
+    { id: "website", label: "Website", ph: D.website || "peanutsretail.com" },
     { id: "greeting", label: "Greeting (cards & posts)", ph: "Season's Greetings" },
     { id: "message", label: "Message line", ph: "Warm wishes for the year ahead", area: true },
-  ],
-};
+  ];
+  return { colours, styles, formats, fields, PX_PER_VMM: 10, LOCK_AR: B.lockup_aspect || 4.926, templates: B.templates || [] };
+})();
