@@ -2097,6 +2097,30 @@ def _flow_blocks(L, asof, store, W, flows):
         return [_caption(W, "Online orders and stock out", f"could not be drawn ({type(e).__name__})")]
 
 
+def _addon_pages(L, df, asof, store):
+    """★ 19 Dec 2026 — Manav (#46): "add this to all the manager packs, and add this before all the stock data, so
+    basically after the salesman table". The add-on page (addons_page.py) goes after the team pages and before the
+    reviews / online orders / stock-out blocks and the stock actions pages. Both the dashboard's packs and the WhatsApp
+    sender's go through with_reviews, so this one call puts it in every manager pack. A store the frozen study does not
+    cover (a new store) gets no page; a failure says so on a page of its own, never a silent gap. No loader (L is
+    None — only tests that look at the reviews line alone) means nothing to draw from: no page."""
+    if L is None:
+        return []
+    try:
+        import addons_page as AP
+        m = L.load_store_master()
+        hit = m[m["tableau_name"].astype(str) == str(store)]
+        code = int(hit["code"].iloc[0]) if len(hit) and str(hit["code"].iloc[0]).strip() not in ("", "nan") else None
+        return AP.page(L, df, asof, store, code)
+    except Exception as e:
+        from PIL import Image
+        W = PAGE_W - 2 * PRINT_MARGIN
+        page = Image.new("RGB", (PAGE_W, PAGE_H), "white")
+        page.paste(_caption(W, f"{store} — add-ons", f"could not be built ({type(e).__name__}: {str(e)[:80]})"),
+                   (PRINT_MARGIN, PRINT_MARGIN))
+        return [page]
+
+
 def with_reviews(pages, L, df, asof, store, inputs=None, flows=None):
     """The pack's pages with the Google reviews line at the end — and, ★ 11 Dec 2026, the online orders and stock-out
     tables under it when `flows` (flows_inputs()) is given: under the last page's content when it all fits, else on
@@ -2104,6 +2128,7 @@ def with_reviews(pages, L, df, asof, store, inputs=None, flows=None):
     from PIL import Image
     if not pages:
         return pages
+    pages = list(pages) + _addon_pages(L, df, asof, store)   # ★ 19 Dec 2026 (#46): after the team, before stock data
     W = PAGE_W - 2 * PRINT_MARGIN
     try:
         block = reviews_line(L, df, asof, store, W, inputs=inputs)
