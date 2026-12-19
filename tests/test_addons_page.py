@@ -163,6 +163,7 @@ def test_the_weekly_snapshot_is_kept_once(monkeypatch, tmp_path):
     rows = pd.DataFrame([dict(week_end="2026-12-20", code=107, anchor="Sherwani", addon="Safa", rate4=.2, bills4=30,
                               start_rate=.18, target=.29)])
     monkeypatch.setattr(AP, "snapshot_rows", lambda L, df, asof: rows)
+    monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-14"))
     assert AP.write_snapshot(None, None, "2026-12-20").startswith("kept week to 20 Dec")
     assert AP.write_snapshot(None, None, "2026-12-22").startswith("week to 20 Dec already kept")
     t = AP.snapshots()
@@ -262,3 +263,10 @@ def test_aim_is_the_section_1_target():
     pr, pg = inspect.getsource(AP.practise), inspect.getsource(AP.page)
     w = "asof_t - pd.Timedelta(days=LAST_DAYS - 1), asof_t"
     assert w in pr and w in pg and "PEOPLE_DAYS - 1" not in pr
+
+
+def test_no_snapshot_before_launch(monkeypatch, tmp_path):
+    monkeypatch.setenv("ADDONS_SNAPSHOTS", str(tmp_path / "w.csv"))
+    monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-21"))
+    assert AP.write_snapshot(None, None, "2026-12-19").startswith("before launch")
+    assert not (tmp_path / "w.csv").exists()

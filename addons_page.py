@@ -263,6 +263,8 @@ def snapshot_rows(L, df, asof) -> pd.DataFrame:
 def write_snapshot(L, df, asof) -> str:
     """Append this week's snapshot once (the first run whose data reaches a Sunday). Returns what it did."""
     end = week_end(asof)                       # the feed reaches `asof`, so it reaches the Sunday before it
+    if end < launch():                         # tracking starts at launch: no pre-launch weeks in the 13-week rule
+        return f"before launch ({launch():%d %b}): no snapshot"
     have = snapshots()
     if len(have) and (have.week_end == end).any():
         return f"week to {end:%d %b} already kept"
