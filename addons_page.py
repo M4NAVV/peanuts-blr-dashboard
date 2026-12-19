@@ -496,8 +496,10 @@ def practise(L, df, asof, store, code, held=None):
     XQ = d[d.X.notna()].groupby([L.COL_BILL_UID, 'X'])["_q"].sum().to_dict()
     neg = d0[(qty < 0) & d0.A.notna()]
     swp = set(zip(neg[L.COL_BILL_UID], neg.A))                     # an exchange swaps the outfit out
-    # AIM like for like: the region's top third on the same 90 days (★ 19 Dec, not the Mar–Dec average)
-    tg = region_targets(L, df, region, end - pd.Timedelta(days=PEOPLE_DAYS - 1), end,
+    # AIM = section 1's TARGET (★ 19 Dec v7: one number per pairing on the page) — the region's top third on the
+    # same 28 days to asof; a pairing not in section 1 gets the same yardstick on the same days
+    asof_t = pd.Timestamp(asof)
+    tg = region_targets(L, df, region, asof_t - pd.Timedelta(days=LAST_DAYS - 1), asof_t,
                         [(r.anchor, r.addon) for r in pool.itertuples()])
     rows = []
     for a, x in [(r.anchor, r.addon) for r in pool.itertuples()]:

@@ -254,3 +254,11 @@ def test_at_start_is_shown_of_100(monkeypatch):
     import inspect
     src = inspect.getsource(AP.page)
     assert "100 * began[p][1])" in src and "began[p][1] / began[p][0]" not in src
+
+
+def test_aim_is_the_section_1_target():
+    """v7: one number per pairing — practise AIM uses the same window as section 1's TARGET (28 days to asof)."""
+    import inspect
+    pr, pg = inspect.getsource(AP.practise), inspect.getsource(AP.page)
+    w = "asof_t - pd.Timedelta(days=LAST_DAYS - 1), asof_t"
+    assert w in pr and w in pg and "PEOPLE_DAYS - 1" not in pr
