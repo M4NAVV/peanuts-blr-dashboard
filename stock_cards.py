@@ -272,7 +272,18 @@ def build_cards(data, asof):
 def build_pdf(data, asof, basis_label: str = "") -> tuple[str, bytes]:
     """data = {"dead", "transfers", "coverage"} (stock_reports.py rows, VFL stores, 120+ days) → (file name, A4 PDF)."""
     import house_card as HC
-    ims = [_a4(i) for i in HC.images(build_cards(data, asof), WIDTH)]
+    cards = build_cards(data, asof)
+    p = data.get("pipeline")
+    if isinstance(p, dict) and "error" not in p and p.get("stores"):
+        # ★ 19 Dec 2026 (Manav #58 "push 58"): moves between our stores go Manav → ho@ → GRT; the 'moves to make' card
+        # gives way to the 4-part transfers pipeline, drawn at phone size (1080 wide, each ≤ 1600 tall)
+        import vfl15_pipeline as VP
+        old = card_transfers(data["transfers"], data["dead"], data["coverage"], asof)
+        rest = [c for c in cards if c != old]
+        ims = ([_a4(i) for i in HC.images(rest[:1], WIDTH)] + [_a4(i) for i in HC.images(VP.cards(p), VP.W)]
+               + [_a4(i) for i in HC.images(rest[1:], WIDTH)])
+        return (f"VFL DEAD STOCK AND TRANSFERS {asof:%d %b %Y}.pdf".upper(), HC.images_pdf(ims))
+    ims = [_a4(i) for i in HC.images(cards, WIDTH)]
     return (f"VFL DEAD STOCK AND TRANSFERS {asof:%d %b %Y}.pdf".upper(), HC.images_pdf(ims))
 
 
