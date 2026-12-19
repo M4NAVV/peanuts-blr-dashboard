@@ -762,6 +762,91 @@ def save_pages(pages) -> bytes:
     return buf.getvalue()
 
 
+# --- the portfolio pack's own save: lossless, and kept under WhatsApp's size (19 Dec 2026) --------------------- #
+# ★ 19 Dec 2026: OVR 1 did not go out — 21.0 MB against the sender's 20 MB limit, after the seven executive snapshots
+# (T50) added pages. Pillow writes RGB pages as JPEG (DCT, quality 75): big AND soft round the digits. Tables are flat
+# colour, so PNG-style Flate (lossless, PNG row predictors) is ~2.4x smaller and pixel-exact. If a pack ever still
+# passes SIZE_SOFT_MB, the pages go to a 256-colour palette (still Flate; tables use a few hundred colours, almost
+# all anti-aliasing greys) — and a pack past SIZE_HARD_MB raises here instead of failing silently at send time.
+# Only the portfolio pack (OVR 1) uses this; the VFL pack and Target vs Ach keep save_pages.
+SIZE_SOFT_MB = 15.0
+SIZE_HARD_MB = 18.0
+
+
+def _png_parts(img):
+    """The zlib stream + bit depth + palette of `img` encoded as PNG: exactly a PDF FlateDecode image stream with
+    PNG predictors, so nothing is decoded or re-encoded on the way into the PDF."""
+    import struct
+    buf = io.BytesIO()
+    img.save(buf, "PNG", compress_level=9)
+    b, i, idat, plte, bpc = buf.getvalue(), 8, bytearray(), None, 8
+    while i < len(b):
+        n, = struct.unpack(">I", b[i:i + 4])
+        kind, data = b[i + 4:i + 8], b[i + 8:i + 8 + n]
+        if kind == b"IHDR":
+            bpc = data[8]
+        elif kind == b"PLTE":
+            plte = data
+        elif kind == b"IDAT":
+            idat += data
+        i += 12 + n
+    return bytes(idat), bpc, plte
+
+
+def _flate_pdf(pages, resolution) -> bytes:
+    """A minimal PDF: one Flate image per page, the page sized from `resolution` exactly as save_pages does."""
+    objs = [None, None]                                   # 1 catalog, 2 page tree
+    kids = []
+    for p in pages:
+        if p.mode == "P":
+            data, bpc, plte = _png_parts(p)
+            cs, colors = b"[/Indexed /DeviceRGB %d <%s>]" % (len(plte) // 3 - 1, plte.hex().encode()), 1
+        else:
+            p = p.convert("RGB")
+            (data, bpc, _), cs, colors = _png_parts(p), b"/DeviceRGB", 3
+        w, h = p.size
+        objs.append(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s /BitsPerComponent %d "
+                    b"/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors %d /BitsPerComponent %d "
+                    b"/Columns %d >> /Length %d >>\nstream\n" % (w, h, cs, bpc, colors, bpc, w, len(data))
+                    + data + b"\nendstream")
+        img_id = len(objs)
+        pw, ph = w * 72.0 / resolution, h * 72.0 / resolution
+        body = b"q %.4f 0 0 %.4f 0 0 cm /Im0 Do Q" % (pw, ph)
+        objs.append(b"<< /Length %d >>\nstream\n" % len(body) + body + b"\nendstream")
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.4f %.4f] /Resources << /XObject << /Im0 %d 0 R "
+                    b">> >> /Contents %d 0 R >>" % (pw, ph, img_id, img_id + 1))
+        kids.append(len(objs))
+    objs[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objs[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % k for k in kids), len(kids))
+    out, offs = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"), []
+    for n, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % n + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return bytes(out)
+
+
+def save_pages_lossless(pages) -> bytes:
+    """save_pages' page size and resolution, written lossless; palette fallback past SIZE_SOFT_MB; raises past
+    SIZE_HARD_MB so an oversized pack is caught where it is built, never at WhatsApp."""
+    if pages[0].width > MAX_PX_W:
+        k = MAX_PX_W / pages[0].width
+        pages = [p.resize((max(1, round(p.width * k)), max(1, round(p.height * k))),
+                          Image.LANCZOS) for p in pages]
+    resolution = pages[0].width * 72.0 / PAGE_PT_W
+    out = _flate_pdf(pages, resolution)
+    if len(out) / 1e6 > SIZE_SOFT_MB:
+        out = _flate_pdf([p.convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT,
+                                                    dither=Image.Dither.NONE) for p in pages], resolution)
+    if len(out) / 1e6 > SIZE_HARD_MB:
+        raise RuntimeError(f"portfolio pack is {len(out) / 1e6:.1f} MB even as a palette PDF — over the "
+                           f"{SIZE_HARD_MB:.0f} MB line (WhatsApp sender stops at 20 MB); cut pages or split it")
+    return out
+
+
 def _cover(page_w, asof, basis_label, scope_rows,
            title="Peanuts Retail — Portfolio Report",
            subtitle="Whole portfolio · Growth / Degrowth pack",
@@ -1041,4 +1126,4 @@ def build(pf, pf_all, asof, basis_label="", vfl_df=None, on_step=None):
             pages.append(_compose(content, section, asof_label, i, total, page_w,
                                   page_h=page_h))
 
-        return save_pages(pages)
+        return save_pages_lossless(pages)
