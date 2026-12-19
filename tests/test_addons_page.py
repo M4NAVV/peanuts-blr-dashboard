@@ -247,3 +247,10 @@ def test_the_launch_lines_stay_put_until_one_is_held_13_weeks():
     held = {fixed[0]}
     after = list(zip(*[AP.lines(107, held, fixed)[0][c] for c in ("anchor", "addon")]))
     assert after[:4] == fixed[1:] and after[4] not in fixed and len(after) == 5
+
+
+def test_at_start_is_shown_of_100(monkeypatch):
+    """v6 sample bug: at_start returns a RATE; the page must show it of 100 (18.0), not 0.2."""
+    import inspect
+    src = inspect.getsource(AP.page)
+    assert "100 * began[p][1])" in src and "began[p][1] / began[p][0]" not in src

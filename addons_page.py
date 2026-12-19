@@ -553,7 +553,7 @@ def page(L, df, asof, store, code):
     tg4 = region_targets(L, df, region, asof_t - pd.Timedelta(days=LAST_DAYS - 1), asof_t, pairs)
     target = [100 * tg4[p] for p in pairs]
     began = at_start(L, df, asof, store, code, pairs)
-    start = [(100 * began[p][1] / began[p][0]) if began.get(p, (0, 0))[0] >= MIN_RECENT else float("nan")
+    start = [(100 * began[p][1]) if began.get(p, (0, 0))[0] >= MIN_RECENT else float("nan")
              for p in pairs]
     s_from, s_to = start_window(asof)
     sline = store_line(L, df, asof, store, code)
