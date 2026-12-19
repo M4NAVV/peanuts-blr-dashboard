@@ -103,3 +103,68 @@ def test_a_broken_add_on_page_says_so_instead_of_vanishing(monkeypatch):
 def test_without_the_private_csvs_there_is_simply_no_page(monkeypatch, tmp_path):
     monkeypatch.setenv("ADDONS_DIR", str(tmp_path))
     assert not AP.available() and AP.lines(107) is None
+
+
+# ---------------------------------------------------------------------------------------------------------------- #
+# The tracker (#49, 19 Dec 2026): LAST 4 WEEKS · WHEN WE STARTED · TARGET, the store line, 13-week hold, snapshots
+# ---------------------------------------------------------------------------------------------------------------- #
+class FL:
+    COL_STORE_LABEL, COL_DIVISION, COL_SECTION = "store", "div", "sec"
+    COL_QTY, COL_AMOUNT, COL_BILL_UID = "qty", "amt", "bill"
+
+
+def _feed(rows):
+    return pd.DataFrame(rows, columns=["store", "date", "bill", "div", "sec", "qty", "amt"]).assign(
+        date=lambda d: pd.to_datetime(d.date))
+
+
+def test_pair_counts_use_the_studys_rule(monkeypatch):
+    monkeypatch.setattr(AP, "frozen", lambda: (None, {('Sherwani', 'Footwear'): .5, ('Kurta set', 'Footwear'): .2}))
+    d = _feed([
+        ("S", "2026-12-10", "b1", "SHERWANI SET", "X", 1, 100), ("S", "2026-12-10", "b1", "X", "JOOTI", 1, 10),
+        ("S", "2026-12-10", "b2", "SHERWANI SET", "X", 1, 100),                                   # no add-on
+        ("S", "2026-12-10", "b3", "SHERWANI SET", "X", 1, 100), ("S", "2026-12-10", "b3", "KURTA SET", "X", 1, 50),
+        ("S", "2026-12-10", "b3", "X", "JOOTI", 1, 10),                       # one jooti, two outfits -> sherwani's
+        ("S", "2026-12-10", "b4", "SHERWANI SET", "X", 1, 100), ("S", "2026-12-10", "b4", "SHERWANI SET", "X", -1, -100),
+        ("S", "2026-12-10", "b4", "X", "JOOTI", 1, 10),                       # exchange: the sherwani is swapped out
+    ])
+    c = AP.pair_counts(FL, d, [('Sherwani', 'Footwear'), ('Kurta set', 'Footwear')])
+    assert c[('Sherwani', 'Footwear')] == (3, 2)
+    assert c[('Kurta set', 'Footwear')] == (1, 0)
+
+
+def test_the_store_line_waits_eight_weeks(monkeypatch):
+    monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-21"))
+    assert AP.store_line(None, None, "2027-02-14", "S", 107) == "Too early to tell — first read on 15 Feb 2027"
+
+
+def test_a_line_held_at_target_for_13_weeks_leaves(monkeypatch):
+    wk = pd.date_range("2027-01-03", periods=13, freq="W-SUN")
+    snaps = pd.DataFrame({"week_end": wk, "code": 107, "anchor": "Sherwani", "addon": "Inside kurta",
+                          "rate4": .52, "bills4": 40, "baseline": .29, "target": .513})
+    assert AP.held_at_target(107, snaps) == {("Sherwani", "Inside kurta")}
+    assert AP.held_at_target(107, snaps.iloc[1:]) == set()                       # 12 weeks: not yet
+    dip = snaps.copy(); dip.loc[5, "rate4"] = .40
+    assert AP.held_at_target(107, dip) == set()                                  # one week under: stays
+
+
+@needs_data
+def test_a_held_line_is_replaced_by_the_next_gap():
+    before = AP.lines(107)[0]
+    after = AP.lines(107, {(before.anchor.iloc[0], before.addon.iloc[0])})[0]
+    assert len(after) == len(before) == 5
+    assert (before.anchor.iloc[0], before.addon.iloc[0]) not in set(zip(after.anchor, after.addon))
+    assert list(zip(after.anchor, after.addon))[:4] == list(zip(before.anchor, before.addon))[1:]
+
+
+def test_the_weekly_snapshot_is_kept_once(monkeypatch, tmp_path):
+    f = tmp_path / "addons_weekly.csv"
+    monkeypatch.setenv("ADDONS_SNAPSHOTS", str(f))
+    rows = pd.DataFrame([dict(week_end="2026-12-20", code=107, anchor="Sherwani", addon="Safa", rate4=.2, bills4=30,
+                              baseline=.18, target=.29)])
+    monkeypatch.setattr(AP, "snapshot_rows", lambda L, df, asof: rows)
+    assert AP.write_snapshot(None, None, "2026-12-20").startswith("kept week to 20 Dec")
+    assert AP.write_snapshot(None, None, "2026-12-22").startswith("week to 20 Dec already kept")
+    t = AP.snapshots()
+    assert len(t) == 1 and list(t.columns) == ["week_end", "code", "anchor", "addon", "rate4", "bills4", "baseline",
+                                               "target"]
