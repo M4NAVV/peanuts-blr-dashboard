@@ -221,6 +221,8 @@ SHARES = (20, 20, 10)                                  # version B: returns · m
 
 def _do(t):
     k, f = t["kind"], t["facts"]
+    if k in (3, 5) and f.get("grt_no"):   # ★ 19 Dec 2026 (#51): our-store moves reach the store only once the GRT is raised
+        return "Pack for our store", t.get("to_name"), f"GRT raised {pd.Timestamp(f.get('grt_on')):%d %b} ({f['grt_no']}) · pickup coming"
     if k == 1:
         return "Send back to VFL", "VFL", f"{f.get('why') or 'Non-moving'} · {t.get('request_no')} · {_when(f.get('late'))}"
     if k == 3:
@@ -329,7 +331,8 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                                       "check the goods inward; if they are not in the store, tell the office"))
         if inc:
             top = [{"from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]),
-                    "why": f"you sold {int(float(t['facts'].get('b_sold') or 0))} in 30 days", "n": float(t["pcs"])}
+                    "why": (f"GRT raised ({t['facts']['grt_no']}) · " if t["facts"].get("grt_no") else "") +
+                           f"you sold {int(float(t['facts'].get('b_sold') or 0))} in 30 days", "n": float(t["pcs"])}
                    for t in inc[:COMING_TOP]]
             blocks.append(A4._stack([A4._caption(W, f"Coming to you: {int(sum(float(t['pcs']) for t in inc)):,} pcs from our stores",
                                                  f"the {len(top)} worth most below · check them in and put them out first"),
