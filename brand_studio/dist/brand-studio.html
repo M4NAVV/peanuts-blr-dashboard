@@ -3008,7 +3008,7 @@ function drawBrand(canvases, F, tpl) {
     }
   });
 }
-const HIDDEN_TPL = new Set(["lh-sidebar", "env-green"]); // under 90 — hidden until Brand fixes them (Chief 19 Dec)
+const HIDDEN_TPL = new Set(["env-green"]); // templates under 90 go here until Brand fixes them
 function templatesFor(F) {
   const brand = KIT.templates.filter(t => t.format === F.id && !HIDDEN_TPL.has(t.id)).map(t => ({ label: t.name, brand: true, tpl: t, festive: (t.tags || []).includes("festive") }));
   const ours = recipesFor(F).map(r => ({ label: r.label, recipe: r, festive: r.kind === "display" && /temple|paisley|dots|festive|deep/i.test(r.label) }));
@@ -3194,7 +3194,10 @@ function bgUnder(c, o) {
     const b = edges(r); if (e.c >= b.l && e.c <= b.r && e.m >= b.t && e.m <= b.b) return r.fill; } }
   return c.backgroundColor || "#FFFFFF";
 }
-function isBackdrop(o) { const t = trimU(); const e = edges(o); return o.kind === "pattern" || ((o.type === "rect") && e.w >= t.w * 0.95 && e.h >= t.h * 0.95) || (o.kind === "shape" && o.type === "rect" && (!o.fill || o.fill === "transparent") && e.w > t.w * 0.8); }
+function edgeBand(o, t, e) { // a rule/band printed off the edge: runs the full side AND reaches out to the bleed edge
+  if (o.type !== "rect" || !(bleedMM() > 0)) return false; const sl = 0.3 * U(), W = t.w + 2 * t.x, H = t.h + 2 * t.y;
+  return (e.w >= t.w * 0.95 && (e.t <= sl || e.b >= H - sl)) || (e.h >= t.h * 0.95 && (e.l <= sl || e.r >= W - sl)); }
+function isBackdrop(o) { const t = trimU(); const e = edges(o); return o.kind === "pattern" || edgeBand(o, t, e) || ((o.type === "rect") && e.w >= t.w * 0.95 && e.h >= t.h * 0.95) || (o.kind === "shape" && o.type === "rect" && (!o.fill || o.fill === "transparent") && e.w > t.w * 0.8); }
 function score() {
   clearTimeout(score.t); score.t = setTimeout(score.now, 60);
 }
