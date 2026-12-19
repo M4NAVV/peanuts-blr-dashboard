@@ -3023,7 +3023,7 @@ _TAB_LABELS = [
     "📐 Store Productivity", "Overview", "🏬 Stores",
     "✂️ Alterations", "↩️ GRT", "🏢 B2B", "🖥️ Stores", "🔧 Build your view", "Trends",
     "Category mix", "Salespeople",
-    "Customers", "Colors & sizes",
+    "Customers", "Colors & sizes", "🎨 Brand Studio",
 ]
 # ★ ALL OF THEM ON SCREEN (21 Aug). Twelve sections used to sit behind a "More"
 # popover, which is where a report goes to be forgotten. The pills wrap; nothing
@@ -3073,6 +3073,24 @@ if nav == "🗓️ Day calendar":
         df_all, date_col="date", value_col=L.COL_AMOUNT,
         store_col=L.COL_STORE_LABEL, asof=pd.Timestamp(end_d),
         key="vfl_cal", label="store", live=_live, shut=_shut)
+
+
+# =========================================================================== #
+# BRAND STUDIO — Manav 19 Dec (#70): a drag-and-drop studio with every brand element; build a card, letterhead,
+# greeting or post, download PNG / print-ready PDF. Runs entirely in the browser (brand_studio/dist, built by
+# brand_studio/build.mjs); nothing typed into it is sent to this server. Designs + details stay in that browser.
+# =========================================================================== #
+if nav == "🎨 Brand Studio":
+    _bs = __import__("pathlib").Path(__file__).with_name("brand_studio") / "dist" / "brand-studio.html"
+    st.caption("Pick what you're making, start from a template, drag things around, then download a PNG or a "
+               "print-ready PDF. Everything stays in your browser — nothing you type is uploaded.")
+    if _bs.exists():
+        _html = _bs.read_text(encoding="utf-8")
+        components.html(_html, height=880, scrolling=False)
+        st.download_button("⬇ Keep the studio on this computer (works offline)", _html.encode("utf-8"),
+                           file_name="Peanuts Brand Studio.html", mime="text/html", key="bs_dl")
+    else:
+        st.error("Brand Studio files are missing from this build (brand_studio/dist/brand-studio.html).")
 
 
 # =========================================================================== #
