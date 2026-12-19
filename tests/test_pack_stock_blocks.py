@@ -12,6 +12,11 @@ import stock_actions_pages as SA
 
 @pytest.mark.parametrize("mod", ["googleapiclient.discovery", "google.oauth2.service_account", "store_flows"])
 def test_the_modules_the_stock_blocks_read_with_are_installed(mod):
+    """Only where the packs are BUILT (the sender's CI sets PACKS_BUILT_HERE=1); the Dashboard's own CI never reads
+    Drive, so the libraries are not installed there."""
+    import os
+    if not os.environ.get("PACKS_BUILT_HERE"):
+        pytest.skip("packs are not built here (sender CI sets PACKS_BUILT_HERE=1)")
     importlib.import_module(mod)
 
 
