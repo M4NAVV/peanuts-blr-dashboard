@@ -2128,7 +2128,21 @@ def with_reviews(pages, L, df, asof, store, inputs=None, flows=None):
     from PIL import Image
     if not pages:
         return pages
-    pages = list(pages) + _addon_pages(L, df, asof, store)   # ★ 19 Dec 2026 (#46): after the team, before stock data
+    add = _addon_pages(L, df, asof, store)
+    n0 = len(pages)
+    out = _with_reviews_tail(list(pages) + add, L, df, asof, store, inputs, flows)
+    if not add:
+        return out
+    # ★ 19 Dec 2026 — Manav: "make the add-on page PAGE 2 of the pack" (it was after the team pages, #46). The pack is
+    # built exactly as before, then the add-on page(s) move to right after page 1; every other page keeps its order
+    # and its pixels.
+    k = len(add)
+    return list(out[:1]) + list(out[n0:n0 + k]) + list(out[1:n0]) + list(out[n0 + k:])
+
+
+def _with_reviews_tail(pages, L, df, asof, store, inputs=None, flows=None):
+    """with_reviews' reviews / online orders / stock-out step, unchanged (pages already carry the add-on page)."""
+    from PIL import Image
     W = PAGE_W - 2 * PRINT_MARGIN
     try:
         block = reviews_line(L, df, asof, store, W, inputs=inputs)

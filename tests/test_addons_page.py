@@ -270,3 +270,11 @@ def test_no_snapshot_before_launch(monkeypatch, tmp_path):
     monkeypatch.setattr(AP, "launch", lambda: pd.Timestamp("2026-12-21"))
     assert AP.write_snapshot(None, None, "2026-12-19").startswith("before launch")
     assert not (tmp_path / "w.csv").exists()
+
+
+def test_important_daily_band():
+    """★ 19 Dec 2026 — the 'Important Daily' highlighter band: full content width, warm yellow, ink words."""
+    img = AP.important_daily(1200)
+    assert img.width == 1200 and 60 < img.height < 120
+    assert img.getpixel((5, 5)) == AP.HIGHLIGHT
+    assert any(img.getpixel((x, img.height // 2))[0] < 100 for x in range(28, 400))

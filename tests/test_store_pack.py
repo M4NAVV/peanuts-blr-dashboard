@@ -153,3 +153,13 @@ def test_a_failed_reading_is_said_on_the_page(monkeypatch):
     _line(monkeypatch, boom)
     out = A4.with_reviews([_page("red")], None, None, "2026-12-02", "Jayanagar", inputs=())
     assert len(out) == 2                                             # the "could not be read" note, never a gap
+
+
+def test_addon_page_is_page_two(monkeypatch):
+    """★ 19 Dec 2026 — Manav: the add-on page is PAGE 2 of every pack; every other page keeps its order."""
+    monkeypatch.setattr(A4, "_addon_pages", lambda *a, **k: ["ADDON"])
+    monkeypatch.setattr(A4, "_with_reviews_tail", lambda pages, *a, **k: list(pages) + ["REVIEWS"])
+    assert A4.with_reviews(["P1", "P2", "P3"], object(), None, "2026-12-19", "Jayanagar") == \
+        ["P1", "ADDON", "P2", "P3", "REVIEWS"]
+    monkeypatch.setattr(A4, "_addon_pages", lambda *a, **k: [])
+    assert A4.with_reviews(["P1", "P2"], object(), None, "2026-12-19", "Jayanagar") == ["P1", "P2", "REVIEWS"]

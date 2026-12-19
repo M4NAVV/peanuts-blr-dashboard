@@ -48,3 +48,39 @@ def test_a_missing_file_still_says_so(monkeypatch, tmp_path):
     seen = _captions(monkeypatch)
     SA.pages(SA.load(), 112, "Jayanagar")
     assert [c for c in seen if "could not be read" in c]      # never a silent blank
+
+
+def _t(kind, n=1, to="Jayanagar"):
+    return {"kind": kind, "pcs": n, "barcode": f"89{kind}{n:04d}", "to_name": to, "request_no": "R1",
+            "facts": {"design": "D1", "colour": "01-RED", "size": "40", "days": 150, "why": "Non-moving", "late": 3,
+                      "b_sold": 2}}
+
+
+def test_stock_actions_are_one_block_per_action(monkeypatch):
+    """★ 19 Dec 2026 — Manav: each action in its own block (1 Pack for our stores — GRT raised · 2 Send back to VFL ·
+    3 VFL transfers · 4 Coming to you · 5 Push on the floor), headings carry the pieces, an empty block says so."""
+    seen = []
+    real = SA.band
+    monkeypatch.setattr(SA, "band", lambda W, c, title, what="": seen.append(title) or real(W, c, title, what))
+    q = [_t(1, 2), _t(1, 1), _t(2, 1, "VFL store - Owner Pvt Ltd - Patna")]
+    rec = {"day": "2026-12-18", "stores": {"112": {"as_of": "2026-12-18", "queue": q, "today_n": 3, "coming": [],
+                                                    "push": [dict(_t(4), list_rank=1)]}}}
+    pages = SA.pages(rec, 112, "Jayanagar", {})
+    assert pages
+    heads = [h for h in seen if "(continued)" not in h]
+    assert heads[:4] == ["Pack for our stores — GRT raised — 0 pcs", "Send back to VFL — 3 pcs", "VFL transfers — 1 pcs",
+                         "Coming to you — 0 pcs"]
+    assert heads[-1] == "Push on the floor — 1 pcs"
+
+
+def test_grt_moves_come_first_with_their_grt(monkeypatch):
+    """A GRT-raised move is block 1, with its GRT number and the day it was raised."""
+    seen = []
+    real = SA.band
+    monkeypatch.setattr(SA, "band", lambda W, c, title, what="": seen.append(title) or real(W, c, title, what))
+    mv = _t(3, 2, "Grand Kamraj Road")
+    mv["facts"].update(grt_no="GRT/0042", grt_on="2026-12-19")
+    rec = {"day": "2026-12-19", "stores": {"112": {"as_of": "2026-12-19", "queue": [mv, _t(1)], "today_n": 2, "coming": []}}}
+    assert SA.pages(rec, 112, "Jayanagar", {})
+    seen = [h for h in seen if "(continued)" not in h]
+    assert seen[0] == "Pack for our stores — GRT raised — 2 pcs" and seen[1] == "Send back to VFL — 1 pcs"

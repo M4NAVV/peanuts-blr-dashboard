@@ -216,6 +216,29 @@ def pages(rec, code, store, names=None, font_px: int = 30):
 # second page) and, in the Monday pack, ONE "order these from VFL" page (top 20 by expected gain). The rest waits and rolls
 # in as pieces leave; each page says how many are left. Full lists stay in the back office (VFL 15).
 DAILY_LINES, ORDER_LINES, COMING_TOP = 50, 20, 5   # his 50 max a day (17 Dec 09:12)
+# ★ 19 Dec 2026 — one highlighter band per action, the same family as the pack's yellow "Important Daily" band
+# (#FFD84D): light highlighter tints, ink words — each prints as a light grey in black and white, the words full contrast.
+BAND = {"ret": (255, 226, 130), "ours": (200, 234, 196), "vfl": (198, 222, 244), "coming": (250, 214, 190),
+        "push": (226, 214, 240)}
+
+
+def band(W, colour, title, what=""):
+    """A block heading: a highlighter band with the action and its pieces, the one line of what to do under it."""
+    from PIL import Image, ImageDraw
+    import snapshots_a4 as A4
+    _, b = A4._ft(32)
+    a, d = b.getmetrics()
+    bar = Image.new("RGB", (W, a + d + 24), colour)
+    ImageDraw.Draw(bar).text((20, 12), title, font=b, fill=A4.INK)
+    return A4._stack([bar, _line(W, what)], gap=6) if what else bar
+
+
+def _line(W, text):
+    import snapshots_a4 as A4
+    f, _ = A4._ft(25)
+    return A4._text_block(W, [(text, f, A4.INK)], gap=4)
+
+
 SHARES = (20, 20, 10)                                  # version B: returns · moves to our stores · VFL transfers
 
 
@@ -298,53 +321,76 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     def pcs(ts, kinds):
         return int(sum(float(t["pcs"]) for t in ts if t["kind"] in kinds))
 
-    daily = None
-    for n, fp in [(len(today_all), f) for f in (font_px, font_px - 2, font_px - 4)] + [(m, font_px - 4) for m in range(len(today_all) - 2, 4, -2)]:
-        today = today_all[:n]
-        rest_n = today_all[n:] + rest
-        rows = []
-        for i, t in enumerate(today, 1):
-            do, to, why = _do(t)
-            rows.append({"i": i, "do": do, "piece": _piece(t["facts"]), "bar": t.get("barcode") or "", "to": to,
-                         "why": why, "n": float(t["pcs"])})
-        how = A4._caption(W, f"Today: {len(today)} lines, {int(sum(r['n'] for r in rows)):,} pcs (50 a day at most). On this list: VFL returns "
-                             f"{pcs(today, (1,))} · moves to our stores {pcs(today, (3, 5))} (fast sellers {pcs(today, (5,))}) · "
-                             f"VFL transfers {pcs(today, (2,))} pcs" + (f" · push on the floor {pcs(today, (4,))} pcs" if pcs(today, (4,)) else ""),
-                          f"Waiting after today's list: VFL returns {pcs(rest_n, (1,))} · moves to our stores {pcs(rest_n, (3, 5))} · "
-                          f"VFL transfers {pcs(rest_n, (2,))} pcs; they come onto this page as today's go. Each night's stock "
-                          "list closes every piece that has left the store, with no ticking; a piece not sent stays on the list.")
-        blocks = [how]
-        if st.get("moves_blocked") and not any(t["kind"] in (3, 5) for t in today):
-            blocks.append(A4._caption(W, "Moves to our stores: none today — no store in your city can take these today",
-                                      f"{int(float(st['moves_blocked'])):,} pcs wait; each store takes at most 20 moved pieces a day, "
-                                      "shared fairly between the stores sending"))
-        if rows:
-            spec = [("i", "int", "#"), ("do", "text", "DO THIS"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
-                    ("to", "text", "SEND TO"), ("why", "text", "WHY"), ("n", "int", "PCS")]
-            # ★ 18 Dec 2026: a row wider than the page made table_image squeeze the WHY column until its text ran into PCS
-            # ('184 days late1'); a smaller step is tried instead (report law 6: nothing cut or crammed)
-            if fp > font_px - 4 and FADM.table_image(rows, spec, 10 ** 5, font_px=fp, fill=False).width > W:
-                continue
-            blocks.append(FADM.table_image(rows, spec, W, font_px=fp, spread_numbers=True))
-        if na:
-            blocks.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
-                                      "check the goods inward; if they are not in the store, tell the office"))
-        if inc:
-            top = [{"from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]),
-                    "why": (f"GRT raised ({t['facts']['grt_no']}) · " if t["facts"].get("grt_no") else "") +
-                           f"you sold {int(float(t['facts'].get('b_sold') or 0))} in 30 days", "n": float(t["pcs"])}
-                   for t in inc[:COMING_TOP]]
-            blocks.append(A4._stack([A4._caption(W, f"Coming to you: {int(sum(float(t['pcs']) for t in inc)):,} pcs from our stores",
-                                                 f"the {len(top)} worth most below · check them in and put them out first"),
-                                     FADM.table_image(top, [("from", "text", "FROM"), ("piece", "text", PIECE_HEAD),
-                                                            ("why", "text", "WHY"), ("n", "int", "PCS")],
-                                                      W, font_px=fp, spread_numbers=True)], gap=8))
-        if _fits(blocks, room):
-            daily = blocks
-            break
+    # ★ 19 Dec 2026 — Manav: "each kind of action in its OWN BLOCK, so it reads easily and is clearly separated".
+    # Layout only: the engine's list for today is unchanged. One block per action — 1 Send back to VFL · 2 Send to our
+    # stores · 3 VFL transfers · 4 Coming to you — each under its own highlighter band with the pieces it holds and one
+    # line of what to do; numbering restarts at 1 in every block; an empty block says "Nothing today" (it was checked).
     out = []
-    if daily and (q or inc or na):
-        out.append((daily, "today's list"))
+    today = today_all
+    rest_n = rest
+    kinds = {"ret": (1,), "ours": (3, 5), "vfl": (2,), "push": (4,)}   # ours = moves whose GRT is raised (#51/#67)
+    grp = {k: [t for t in today if t["kind"] in v] for k, v in kinds.items()}
+    how = A4._caption(W, f"Today: {len(today)} lines, {pcs(today, (1, 2, 3, 4, 5)):,} pcs (50 a day at most): "
+                         f"GRT moves {pcs(today, (3, 5))} pcs · VFL returns {pcs(today, (1,))} pcs · "
+                         f"VFL transfers {pcs(today, (2,))} pcs"
+                         + (f" · Push on the floor {pcs(today, (4,))} pcs" if grp["push"] else ""),
+                      f"Waiting after today's list: GRT moves {pcs(rest_n, (3, 5))} pcs · VFL returns {pcs(rest_n, (1,))} pcs · "
+                      f"VFL transfers {pcs(rest_n, (2,))} pcs; they come onto this page as "
+                      "today's go. Each night's stock list closes every piece that has left the store, with no ticking; "
+                      "a piece not sent stays on the list.")
+    lead = [how]
+    if na:
+        lead.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
+                                "check the goods inward; if they are not in the store, tell the office"))
+    if q or inc or na:
+        out.append((lead, "today's list"))
+
+    def rows_of(ts, with_to=True):
+        r = []
+        for i, t in enumerate(ts, 1):
+            _, to, why = _do(t)
+            f = t["facts"]
+            grt = (f"{f['grt_no']} · {pd.Timestamp(f.get('grt_on')):%d %b}" if f.get("grt_on") else str(f["grt_no"])) \
+                if f.get("grt_no") else "–"
+            r.append({"i": i, "piece": _piece(f), "bar": t.get("barcode") or "", "to": to, "why": why, "grt": grt,
+                      "n": float(t["pcs"])})
+        return r
+
+    P_, B_, N_ = ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"), ("n", "int", "PCS")
+    I_, TO_, WHY_ = ("i", "int", "#"), ("to", "text", "SEND TO"), ("why", "text", "WHY")
+    # ★ 19 Dec 2026 21:40 — Manav: the GRT-raised moves FIRST (#67), then VFL returns (at least 10 a day, #68), then
+    # VFL transfers, Coming to you, Push on the floor.
+    blocks = [("Pack for our stores — GRT raised", BAND["ours"], grp["ours"],
+               [I_, P_, B_, TO_, ("grt", "text", "GRT"), N_], "The back office has raised these GRTs. Pack them for pickup."),
+              ("Send back to VFL", BAND["ret"], grp["ret"], [I_, P_, B_, WHY_, N_],
+               "Pack these for VFL against the request shown, oldest due first; at least 10 a day while returns are open."),
+              ("VFL transfers", BAND["vfl"], grp["vfl"], [I_, P_, B_, TO_, WHY_, N_],
+               "VFL asked for these to go to the store named; send against the request shown.")]
+    if grp["push"]:
+        blocks.append(("Push on the floor (today's list)", BAND["push"], grp["push"], [I_, P_, B_, WHY_, N_],
+                       "Put these where customers see them first."))
+    for title, col, ts, spec, what in blocks:
+        n = int(sum(float(t["pcs"]) for t in ts))
+        head = band(W, col, f"{title} — {n:,} pcs", what if ts else "")   # an empty block: just "Nothing today"
+        if not ts:
+            empty = "Nothing today"
+            if title.startswith("Pack for our stores"):
+                empty = "Nothing today. Moves to our stores come here once the back office raises the GRT."
+            out.append(([A4._stack([head, _line(W, empty)], gap=8)], title))
+            continue
+        out.append(("flow", head, spec, rows_of(ts), title, band(W, col, f"{title} (continued)", "")))
+    ctitle = f"Coming to you — {int(sum(float(t['pcs']) for t in inc)):,} pcs"
+    if inc:
+        top = [{"i": i, "from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]),
+                "why": (f"GRT raised ({t['facts']['grt_no']}) · " if t["facts"].get("grt_no") else "") +
+                       f"you sold {int(float(t['facts'].get('b_sold') or 0))} in 30 days", "n": float(t["pcs"])}
+               for i, t in enumerate(inc[:COMING_TOP], 1)]
+        what = "Check them in and put them out first" + (f"; the {len(top)} worth most below." if len(inc) > len(top) else ".")
+        out.append(("flow", band(W, BAND["coming"], ctitle, what), [I_, ("from", "text", "FROM"), P_, WHY_, N_], top,
+                    "Coming to you", band(W, BAND["coming"], "Coming to you (continued)", "")))
+    elif q or na:
+        out.append(([A4._stack([band(W, BAND["coming"], ctitle, "Pieces our stores are sending you."),
+                                _line(W, "Nothing today")], gap=8)], "Coming to you"))
     ref = st.get("refill") or []
     if ref and is_monday_pack(asof):
         n_ord = int(st.get("order_lines") or ORDER_LINES)  # ★ 18 Dec (Manav #35): Grand + Jayanagar trial 60 lines, others 20
@@ -373,14 +419,12 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
             f = t.get("facts") or {}
             prow.append({"i": i, "piece": _piece(f), "bar": t.get("barcode") or "", "days": int(f.get("days") or 0),
                          "n": float(t["pcs"]), "do": "Mannequin or window" if i <= 5 else ("Front rack" if i <= 12 else "Brief the team")})
-        pcap = A4._caption(W, f"Push on the floor: {len(prow)} lines, {int(sum(r['n'] for r in prow)):,} pcs — your oldest unsold "
-                              "pieces worth most, with no better home",
-                           "Not part of today's 50. Unsold here since they arrived (120+ days); no other store of ours sells "
-                           "them and VFL has not asked for them. Put them where customers see them first; a piece that sells "
-                           "drops off this list the next night.")
+        pcap = band(W, BAND["push"], f"Push on the floor — {int(sum(r['n'] for r in prow)):,} pcs",
+                    "Not part of today's 50: your oldest unsold pieces worth most (120+ days, no better home). Put them "
+                    "where customers see them first; a piece that sells drops off the next night.")
         out.append(("flow", pcap, [("i", "int", "#"), ("piece", "text", PIECE_HEAD), ("bar", "text", "BARCODE"),
-                                   ("days", "int", "DAYS IN STORE"), ("n", "int", "PCS"), ("do", "text", "DO THIS")],
-                    prow, "Push on the floor"))
+                                   ("days", "int", "DAYS IN STORE"), ("n", "int", "PCS"), ("do", "text", "WHERE")],
+                    prow, "Push on the floor", band(W, BAND["push"], "Push on the floor (continued)", "")))
     return _flow(out, page, W, font_px, room, asof)
 
 
@@ -418,10 +462,15 @@ def _flow(parts, page, W, font_px, room, asof):
                 put(b)
             subs.append(sub)
             continue
-        _, cap, spec, rows, label = part
+        _, cap, spec, rows, label = part[:5]
+        cont = part[5] if len(part) > 5 else A4._caption(W, f"{label} (continued)", "")
+        if cur:   # ★ 19 Dec 2026: a block that fits a page whole is never broken — it starts on the next page instead
+            whole = cap.height + 8 + FADM.table_image(rows, spec, W, font_px=font_px, spread_numbers=True).height + GAP
+            if whole <= room and used + 40 + GAP + whole > room:
+                flush()
         i, first = 0, True
         while i < len(rows):
-            title = cap if first else A4._caption(W, f"{label} (continued)", "")
+            title = cap if first else cont
             spacer = Image.new("RGB", (W, 40), "white") if cur else None
             head_room = room - used - (spacer.height + GAP if spacer else 0) - title.height - 8 - GAP
             n = len(rows) - i

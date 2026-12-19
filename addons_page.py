@@ -537,6 +537,30 @@ def practise(L, df, asof, store, code, held=None):
     return pick
 
 
+HIGHLIGHT = (255, 216, 77)   # #FFD84D warm highlighter yellow — prints as a light grey in black and white
+
+
+def important_daily(width):
+    """★ 19 Dec 2026 — Manav: a header "Important Daily", a yellow highlighter band that looks professional, not loud.
+    A solid warm-yellow band the full content width, the words in ink (bold, spaced capitals). In black and white the
+    yellow prints as a light grey (~85 % white), so the ink words keep full contrast."""
+    from PIL import Image, ImageDraw
+    import snapshots_a4 as A4
+    _, b = A4._ft(38)
+    text = "IMPORTANT DAILY"
+    track = 6                                            # letter spacing, px
+    d0 = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    asc, desc = b.getmetrics()
+    h = asc + desc + 2 * 18
+    img = Image.new("RGB", (width, h), HIGHLIGHT)
+    d = ImageDraw.Draw(img)
+    x, y = 28, 18
+    for ch in text:
+        d.text((x, y), ch, font=b, fill=A4.INK)
+        x += d0.textlength(ch, font=b) + track
+    return img
+
+
 def page(L, df, asof, store, code):
     """The add-on page as a list of A4 images ([] when the store is not in the frozen study, e.g. a new store)."""
     if code is None:
@@ -570,6 +594,7 @@ def page(L, df, asof, store, code):
     try:
         W = A4.CONTENT_W
         sh = A4._Sheet(store, pd.Timestamp(asof), "", bounded=False, footer=True)
+        sh.put(important_daily(W), gap=14)    # ★ 19 Dec 2026 (Manav): page 2 of every pack, under a highlighter band
         sh.put(A4._heading(W, f"{store} — add-ons: what to offer, who to practise with",
                            f"TARGET = the top third of {region} stores on the same 28 days · a line shows only if the "
                            f"gap was there in both Apr 2025 – Feb 2026 and Mar – Dec 2026"), gap=20)
