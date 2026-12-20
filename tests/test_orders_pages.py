@@ -38,3 +38,11 @@ def test_pages_and_failures():
 
 def test_director_lines():
     assert OP.director_lines(REC, {"107": "Grand"}) == ["Grand: 10 open (3 to call) · collected ₹52,497 · lost ₹8,999"]
+
+
+def test_director_card():
+    import datetime as dt
+    assert OP.director_card(RuntimeError("no orders file yet"), dt.date(2026, 12, 20)) is None     # before the pilot
+    assert "Could not be read" in OP.director_card(RuntimeError("drive down"), dt.date(2026, 12, 20))
+    html = OP.director_card(REC, dt.date(2026, 12, 20), {"107": "Grand"})
+    assert "Grand" in html and "₹52,497" in html and "OVERALL" not in html                     # one store: no total row

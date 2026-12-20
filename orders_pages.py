@@ -16,6 +16,8 @@ Every order listed, headings on every page, nothing shrunk or cut (report law 6)
 """
 from __future__ import annotations
 
+import collections
+
 import pandas as pd
 
 import stock_actions_pages as SAP
@@ -184,3 +186,37 @@ def director_lines(rec, names=None):
         out.append(f"{names.get(code, code)}: {len(od)} open ({sum(o.get('state') == 'arrived' for o in od)} to call) · "
                    f"collected {inr((y.get('collected') or [0, 0])[1])} · lost {inr((y.get('not_interested') or [0, 0])[1])}")
     return out
+
+
+def director_card(rec, asof, names=None):
+    """★ 20 Dec 2026 (Chief: under the VFL 15 transfers cards) — the directors' short set as one house card: per store
+    open orders, to call, coming, paid & held, waiting, collected and lost yesterday (₹). No customer details at all.
+    None when there is no orders file yet (before the pilot); a card saying so when it could not be read."""
+    import house_card as HC
+    import store_flows_report as SR
+    names = names or {}
+    if rec is None or (isinstance(rec, Exception) and "file yet" in str(rec)):
+        return None
+    if isinstance(rec, Exception):
+        return HC.card("VFL 15 · Customer orders", "Customer orders at the counter", SR._when(asof), [],
+                       "", f"Could not be read today ({type(rec).__name__}).")
+    rows, tot = [], collections.Counter()
+    for code, st in sorted((rec.get("stores") or {}).items(), key=lambda kv: str(names.get(kv[0], kv[0]))):
+        od, y = st.get("orders") or [], st.get("yesterday") or {}
+        f = collections.Counter(o.get("state") for o in od)
+        c = {"open": len(od), "arrived": f["arrived"], "coming": f["coming"], "holding": f["holding"], "waiting": f["waiting"],
+             "col": float((y.get("collected") or [0, 0])[1]), "lost": float((y.get("not_interested") or [0, 0])[1])}
+        tot.update(c)
+        rows.append({"kind": "store", "vals": [names.get(code, code), str(c["open"]), str(c["arrived"]), str(c["coming"]),
+                                                str(c["holding"]), str(c["waiting"]), inr(c["col"]), inr(c["lost"])],
+                     "red": {2} if c["arrived"] else set()})
+    if len(rows) > 1:
+        rows.append({"kind": "grand", "vals": ["OVERALL TOTAL", str(tot["open"]), str(tot["arrived"]), str(tot["coming"]),
+                                               str(tot["holding"]), str(tot["waiting"]), inr(tot["col"]), inr(tot["lost"])]})
+    cols = [("Store", "L"), ("Open", "r"), ("To call", "r"), ("Coming", "r"), ("Paid & held", "r"), ("Waiting for stock", "r"),
+            ("Collected yesterday", "r"), ("Lost yesterday", "r")]
+    tiles = [("Open orders", str(tot["open"])), ("Arrived, to call", str(tot["arrived"]), bool(tot["arrived"])),
+             ("Collected yesterday", inr(tot["col"])), ("Lost yesterday", inr(tot["lost"]))]
+    return HC.card("VFL 15 · Customer orders", "Customer orders at the counter", SR._when(asof), tiles, HC.grid(cols, rows),
+                   "From the store's POS orders · to call = the piece has arrived and nobody has told the customer · lost = "
+                   "the customer said not interested and the piece went back on the floor · stores on the orders pilot only.")

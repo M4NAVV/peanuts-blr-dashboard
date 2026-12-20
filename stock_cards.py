@@ -281,10 +281,26 @@ def build_pdf(data, asof, basis_label: str = "") -> tuple[str, bytes]:
         old = card_transfers(data["transfers"], data["dead"], data["coverage"], asof)
         rest = [c for c in cards if c != old]
         ims = ([_a4(i) for i in HC.images(rest[:1], WIDTH)] + [_a4(i) for i in HC.images(VP.cards(p), VP.W)]
-               + [_a4(i) for i in HC.images(rest[1:], WIDTH)])
+               + _orders_ims(data, asof) + [_a4(i) for i in HC.images(rest[1:], WIDTH)])
         return (f"VFL DEAD STOCK AND TRANSFERS {asof:%d %b %Y}.pdf".upper(), HC.images_pdf(ims))
     ims = [_a4(i) for i in HC.images(cards, WIDTH)]
+    k = next((n for n, c in enumerate(cards) if "VFL 15 · Transfers" in c), len(cards) - 1) + 1
+    ims = ims[:k] + _orders_ims(data, asof) + ims[k:]
     return (f"VFL DEAD STOCK AND TRANSFERS {asof:%d %b %Y}.pdf".upper(), HC.images_pdf(ims))
+
+
+def _orders_ims(data, asof):
+    """★ 20 Dec 2026 (T81, Chief: under the transfers cards): the customer orders card — nothing before the pilot's file
+    exists; a failure to draw it never costs the rest of VFL 15."""
+    import house_card as HC
+    try:
+        import orders_pages as OP
+        names = {str(c.get("store_code")): c.get("store") for c in data.get("coverage") or []}
+        html = OP.director_card(data.get("orders"), asof, names)
+        return [_a4(i) for i in HC.images([html], WIDTH)] if html else []
+    except Exception as e:
+        print(f"VFL 15: customer orders card not drawn — {type(e).__name__}: {e}")
+        return []
 
 
 def build_from_drive(basis_label: str = "") -> tuple[str, bytes]:
@@ -295,4 +311,5 @@ def build_from_drive(basis_label: str = "") -> tuple[str, bytes]:
     data = SAP.load("vfl15_stock_")
     if isinstance(data, Exception):
         raise RuntimeError(f"VFL 15: stock file not read: {data}")
+    data["orders"] = SAP.load("orders_")   # ★ 20 Dec 2026 (T81): the customer orders card under the transfers
     return build_pdf(data, dt.date.fromisoformat(data["day"]), basis_label)
