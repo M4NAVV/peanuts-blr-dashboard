@@ -1,0 +1,4 @@
+{"day":"2026-12-20","stores":{"107":[
+{"credit_no":"PRGKR/26-27/0001","bill_no":"PRGK/26-27/1006","amount":850,"value":850,"reason":"Bandhgala sleeves not needed","approver":"Ravi (head office)","cashier":"Asha","at":"2026-12-20T12:45:40Z","cancel":false},
+{"credit_no":"PRGKR/26-27/0002","bill_no":"PRGK/26-27/1008","amount":0,"value":899,"reason":"Customer took the piece back unaltered","approver":"Manav","cashier":"Asha","at":"2026-12-20T13:10:00Z","cancel":true},
+{"credit_no":"PRGKR/26-27/0003","bill_no":"PRGK/26-27/1011","amount":1500,"value":2400,"reason":"Wedding postponed — customer asked to cancel","approver":"Ravi (head office)","cashier":"Imran","at":"2026-12-20T14:02:00Z","cancel":true}]}}
