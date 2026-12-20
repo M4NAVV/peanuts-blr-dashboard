@@ -22,6 +22,20 @@ def inr(v):
     return AS.inr(v)
 
 
+MODES = {"cash": "Cash", "upi": "UPI", "card": "Card"}
+
+
+def _ist_hhmm(at):
+    """'2026-12-20 18:15' (Ops' file: already IST, no zone) or an ISO time with a zone → '18:15' IST. Bad → ''."""
+    if not at:
+        return ""
+    try:
+        t = pd.Timestamp(at)
+    except (ValueError, TypeError):
+        return ""
+    return f"{(t.tz_localize('Asia/Kolkata') if t.tzinfo is None else t.tz_convert('Asia/Kolkata')):%H:%M}"
+
+
 def rows(rec, names=None):
     names = names or {}
     out = []
@@ -32,7 +46,9 @@ def rows(rec, names=None):
                         "BACK": float(r.get("amount") or 0), "VALUE": float(r.get("value") or 0),
                         "WHY": (r.get("reason") or "").strip() or "—", "APPR": (r.get("approver") or "").strip() or "—",
                         "BY": (r.get("cashier") or "").strip() or "—",
-                        "AT": f"{pd.Timestamp(r['at']).tz_convert('Asia/Kolkata'):%H:%M}" if r.get("at") else ""})
+                        # #96 (Manav 20 Dec): how the money went back — only when some did (a ₹0 cancel has none)
+                        "MODE": MODES.get(str(r.get("mode") or "").lower(), "—") if float(r.get("amount") or 0) else "—",
+                        "AT": _ist_hhmm(r.get("at"))})
     return out
 
 
@@ -56,17 +72,19 @@ def build_pdf(rec, names=None):
             back, val = sum(r["BACK"] for r in rs), sum(r["VALUE"] for r in rs)
             summ = A4._caption(W, f"{len(rs)} credit note{'s' if len(rs) != 1 else ''} · {inr(back)} given back",
                                f"{n_c} invoice{'s' if n_c != 1 else ''} cancelled · {len(rs) - n_c} part refund"
-                               f"{'s' if len(rs) - n_c != 1 else ''} · GST value reversed {inr(val)}")
+                               f"{'s' if len(rs) - n_c != 1 else ''} · GST value reversed {inr(val)}"
+                               + "".join(f" · {m} {inr(sum(r['BACK'] for r in rs if r['MODE'] == m))}"
+                                         for m in MODES.values() if any(r["MODE"] == m and r["BACK"] for r in rs)))
             show = [dict(r, BACK=inr(r["BACK"]), VALUE=inr(r["VALUE"])) for r in rs]
             show.append({"STORE": "", "CN": "OVERALL TOTAL", "INV": "", "KIND": "", "BACK": inr(back),
-                         "VALUE": inr(val), "WHY": "", "APPR": "", "BY": "", "AT": ""})
+                         "VALUE": inr(val), "WHY": "", "APPR": "", "BY": "", "MODE": "", "AT": ""})
             # two tables so nothing is squeezed (report law 6): the money, then who approved it and why
             spec1 = [("CN", "text", "CREDIT NOTE"), ("INV", "text", "INVOICE"), ("STORE", "text", "STORE"), ("KIND", "text", "KIND"),
                      ("BACK", "text", "GIVEN BACK"), ("VALUE", "text", "GST VALUE"), ("AT", "text", "TIME")]
-            spec2 = [("CN", "text", "CREDIT NOTE"), ("WHY", "text", "REASON"), ("APPR", "text", "APPROVED BY"), ("BY", "text", "CASHIER")]
+            spec2 = [("CN", "text", "CREDIT NOTE"), ("MODE", "text", "MONEY BACK BY"), ("WHY", "text", "REASON"), ("APPR", "text", "APPROVED BY"), ("BY", "text", "CASHIER")]
             t1 = FADM.table_image(show, spec1, W, font_px=32, spread_numbers=True)
             t2 = FADM.table_image([r for r in show if r["CN"] != "OVERALL TOTAL"], spec2, W, font_px=32)
-            tbl = A4._stack([t1, A4._caption(W, "Who approved it, and why"), t2], gap=24)
+            tbl = A4._stack([t1, A4._caption(W, "How it went back, who approved it, and why"), t2], gap=24)
             note = A4._caption(W, "", "Given back = money returned to the customer. GST value = the invoice value reversed by the "
                                       "credit note (the whole invoice when cancelled, even if nothing had been paid). Every one "
                                       "needs head office's OK — the approver's name is as the cashier typed it. No customer details here.")
