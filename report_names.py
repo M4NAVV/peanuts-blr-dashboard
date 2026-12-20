@@ -55,6 +55,7 @@ CATALOGUE = {
     "loyalty": ("VFL 13", "Loyalty"),                     # 11 Dec 2026 loyalty_report.py (Manav: "regular. part of the VFL pack")
     "flows": ("VFL 14", "Online orders, transfers & stock out"),   # 11 Dec 2026 store_flows_report.py — the back-office report
     "dead_stock": ("VFL 15", "Dead stock + transfers"),     # 17 Dec 2026: approval #13
+    "alt_refunds": ("VFL 16", "Alterations refunds & cancellations"),   # 20 Dec 2026: Manav, T80 (into the directors' pack)
     "stores_east": ("EAST", "Store sheet"),
     "stores_south": ("SOUTH", "Store sheet"),
 }
