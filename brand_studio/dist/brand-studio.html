@@ -59,6 +59,7 @@ h4{font:400 15px 'Newsreader',serif;color:var(--g);margin:16px 0 8px}#tpls h4.sp
 #parts li.ok b{color:var(--g)}#parts li.mid b{color:var(--amb)}#parts li.no b{color:var(--sin)}
 #warns{list-style:none;padding:0 16px;margin:0}#warns li{font-size:12.5px;color:var(--sin);padding:3px 0 3px 18px;position:relative}#warns li::before{content:"!";position:absolute;left:0;font-weight:700}
 #warns li.good{color:var(--g)}#warns li.good::before{content:"✓"}
+#warns li.empty{color:var(--q)}#warns li.empty::before{content:"·"}
 #props{padding:4px 16px 30px}
 .kind{font:600 13px 'Hanken Grotesk';color:var(--g);margin-top:14px}
 .sw{display:flex;flex-wrap:wrap;gap:6px}.s{width:26px;height:26px;border-radius:50%;border:1px solid rgba(0,0,0,.15);cursor:pointer}.s.on{outline:2.5px solid var(--amb);outline-offset:2px}.s.none{background:#fff;color:var(--q)}
@@ -3342,6 +3343,21 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
     });
     maxEls = Math.max(maxEls, els); coverage = Math.max(coverage, area / (t.w * t.h));
   });
+  // ★ 20 Dec 2026 (Chief): an empty page scored 100 and "Print-ready" — the first thing a director saw. No score
+  // until something is on the page; every badge but the gallery one stays off.
+  if (!n) {
+    const cards = gallery().filter(g => g.snap && g.snap.format === "card").length;
+    $("#scoreNum").textContent = "–"; $("#ring").style.setProperty("--p", 0); $("#ring").classList.remove("ready");
+    $("#stars").innerHTML = [1, 2, 3, 4, 5].map(() => `<i>★</i>`).join("");
+    $("#parts").innerHTML = "";
+    $("#warns").innerHTML = `<li class="empty">Nothing on the page yet — pick a template or add a piece to get a score.</li>`;
+    const B = [["Print-ready!", "90+, bleed filled, nothing to fix"], ["Minimalist", "five pieces or fewer"], ["Festive", "a festive template, border or motif"],
+      ["Clean lines", "every piece lined up, nothing overlapping"], ["Card shark", "five visiting cards saved"], ["Full kit", "used the lockup, symbol, a pattern and an icon"]];
+    S.badgesOn = {};
+    $("#badges").innerHTML = B.map(([l, why]) => { const on = l === "Card shark" && cards >= 5; S.badgesOn[l] = on; return `<span class="badge ${on ? "on" : ""}" title="${why}">${on ? "✓ " : ""}${l}</span>`; }).join("");
+    S.lastPrintReady = false; S.lastScore = 0; S.lastReady = false; S.lastWarns = ["Nothing on the page yet"];
+    return;
+  }
   const stationery = S.F.family !== "display";
   if (!clearOK) warns.push("Give the logo room — keep a symbol's height clear all round it");
   if (websiteBeside) warns.push("Move the website away from the logo — they never sit side by side");
