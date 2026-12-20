@@ -46,3 +46,14 @@ def test_director_card():
     assert "Could not be read" in OP.director_card(RuntimeError("drive down"), dt.date(2026, 12, 20))
     html = OP.director_card(REC, dt.date(2026, 12, 20), {"107": "Grand"})
     assert "Grand" in html and "₹52,497" in html and "OVERALL" not in html                     # one store: no total row
+
+
+def test_pos_read_but_none_open_is_never_all_clear():
+    """20 Dec 2026 (Grand's blank list): pos_orders > 0 with no open order says 'status being checked', never 0 open."""
+    import orders_pages as OP
+    rec = {"day": "2026-12-20", "stores": {"107": {"as_of": "2026-12-20", "orders": [], "pos_orders": 33, "pos_lines": 41}}}
+    lines = OP.director_lines(rec, {"107": "Grand"})
+    assert lines == ["Grand: POS read 33 orders — status being checked"]
+    assert len(OP.pages(rec, "107", "Grand")) == 1
+    assert OP._checking({"orders": [], "pos_orders": 0}) is None
+    assert OP._checking({"orders": [{"state": "waiting"}], "pos_orders": 5}) is None

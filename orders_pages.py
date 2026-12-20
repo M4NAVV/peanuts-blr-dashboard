@@ -52,6 +52,13 @@ def _tbl(rows, spec, W, font_px):
     return FADM.table_image(rows, spec, W, font_px=font_px, spread_numbers=True)
 
 
+def _checking(st):
+    """★ 20 Dec 2026 (Grand's counter list came up blank): N when the POS read N orders but none came out open — never
+    shown as 'no open orders' (Ops checks the status); None otherwise."""
+    po = int(st.get("pos_orders") or 0)
+    return po if po and not (st.get("orders") or []) else None
+
+
 def sections(st, asof):
     """[(band key, title, line, spec, rows)] for one store's record."""
     orders = st.get("orders") or []
@@ -156,6 +163,12 @@ def pages(rec, code, store, font_px: int = 30):
     cnt = {k: sum(o.get("state") == k for o in od) for k in ("arrived", "coming", "holding", "waiting")}
     sub = (f"from the POS, {asof:%d %b} close · open {len(od)}: call today {cnt['arrived']} · coming {cnt['coming']} · "
            f"paid & held {cnt['holding']} · waiting for stock {cnt['waiting']}")
+    chk = _checking(st)
+    if chk:
+        sub = (f"from the POS, {asof:%d %b} close · POS read {chk} orders ({int(st.get('pos_lines') or 0)} lines) — "
+               "status being checked")
+        return [page(1, 1, [A4._caption(W, "Customer orders", f"POS read {chk} orders — status being checked by head "
+                                        "office. Until then, check open orders on the POS before telling a customer.")], sub)]
     blocks = []
     for key, title, line, spec, rows in sections(st, asof):
         head = SAP.band(W, BAND[key], title, line)
@@ -183,6 +196,9 @@ def director_lines(rec, names=None):
     for code, st in sorted((rec.get("stores") or {}).items()):
         y = st.get("yesterday") or {}
         od = st.get("orders") or []
+        if _checking(st):
+            out.append(f"{names.get(code, code)}: POS read {_checking(st)} orders — status being checked")
+            continue
         out.append(f"{names.get(code, code)}: {len(od)} open ({sum(o.get('state') == 'arrived' for o in od)} to call) · "
                    f"collected {inr((y.get('collected') or [0, 0])[1])} · lost {inr((y.get('not_interested') or [0, 0])[1])}")
     return out
@@ -200,23 +216,29 @@ def director_card(rec, asof, names=None):
     if isinstance(rec, Exception):
         return HC.card("VFL 15 · Customer orders", "Customer orders at the counter", SR._when(asof), [],
                        "", f"Could not be read today ({type(rec).__name__}).")
-    rows, tot = [], collections.Counter()
+    rows, tot, checking = [], collections.Counter(), []
     for code, st in sorted((rec.get("stores") or {}).items(), key=lambda kv: str(names.get(kv[0], kv[0]))):
         od, y = st.get("orders") or [], st.get("yesterday") or {}
         f = collections.Counter(o.get("state") for o in od)
         c = {"open": len(od), "arrived": f["arrived"], "coming": f["coming"], "holding": f["holding"], "waiting": f["waiting"],
              "col": float((y.get("collected") or [0, 0])[1]), "lost": float((y.get("not_interested") or [0, 0])[1])}
         tot.update(c)
-        rows.append({"kind": "store", "vals": [names.get(code, code), str(c["open"]), str(c["arrived"]), str(c["coming"]),
+        chk = _checking(st)
+        if chk:
+            checking.append(f"{names.get(code, code)}: POS read {chk} orders — status being checked")
+        rows.append({"kind": "store", "vals": [names.get(code, code), "checking" if chk else str(c["open"]), str(c["arrived"]), str(c["coming"]),
                                                 str(c["holding"]), str(c["waiting"]), inr(c["col"]), inr(c["lost"])],
                      "red": {2} if c["arrived"] else set()})
     if len(rows) > 1:
-        rows.append({"kind": "grand", "vals": ["OVERALL TOTAL", str(tot["open"]), str(tot["arrived"]), str(tot["coming"]),
+        rows.append({"kind": "grand", "vals": ["OVERALL TOTAL", str(tot["open"]) + ("*" if checking else ""), str(tot["arrived"]), str(tot["coming"]),
                                                str(tot["holding"]), str(tot["waiting"]), inr(tot["col"]), inr(tot["lost"])]})
     cols = [("Store", "L"), ("Open", "r"), ("To call", "r"), ("Coming", "r"), ("Paid & held", "r"), ("Waiting for stock", "r"),
             ("Collected yesterday", "r"), ("Lost yesterday", "r")]
-    tiles = [("Open orders", str(tot["open"])), ("Arrived, to call", str(tot["arrived"]), bool(tot["arrived"])),
+    tiles = [("Open orders", str(tot["open"]) + ("*" if checking and tot["open"] else "") if tot["open"] or not checking
+              else "checking"), ("Arrived, to call", str(tot["arrived"]), bool(tot["arrived"])),
              ("Collected yesterday", inr(tot["col"])), ("Lost yesterday", inr(tot["lost"]))]
     return HC.card("VFL 15 · Customer orders", "Customer orders at the counter", SR._when(asof), tiles, HC.grid(cols, rows),
                    "From the store's POS orders · to call = the piece has arrived and nobody has told the customer · lost = "
-                   "the customer said not interested and the piece went back on the floor · stores on the orders pilot only.")
+                   "the customer said not interested and the piece went back on the floor · stores on the orders pilot only."
+                   + ("".join(f" · {t}" for t in checking) + (" (* total leaves these out)" if len(rows) > 1 else "")
+                      if checking else ""))
