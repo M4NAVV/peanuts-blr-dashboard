@@ -3374,7 +3374,7 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
     ["Print-ready!", ready, "90+, bleed filled, nothing to fix"],
     ["Minimalist", maxEls <= 5, "five pieces or fewer"],
     ["Festive", festive, "a festive template, border or motif"],
-    ["Clean lines", alignN > 0 && aligned === alignN, "every piece lined up"],
+    ["Clean lines", alignN > 0 && aligned === alignN && !overlaps.length, "every piece lined up, nothing overlapping"],
     ["Card shark", cards >= 5, "five visiting cards saved"],
     ["Full kit", ["lockup", "symbol", "pattern", "icon"].every(k => used.has(k)), "used the lockup, symbol, a pattern and an icon"],
   ];

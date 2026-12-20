@@ -238,7 +238,8 @@ function snap(c, o) {
 
 // ---------------------------------------------------------------- serialise (our own light spec, so saved designs stay small)
 function specOf(o) {
-  const base = { locked: !!o.locked2, kind: o.kind, left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity };
+  const base = { locked: !!o.locked2, kind: o.kind, left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY, angle: o.angle, opacity: o.opacity,
+    homeTop: o.homeTop, _fitTop: o._fitTop, baseH: o.baseH, baseSize: o.baseSize, baseLines: o.baseLines, _fitSize: o._fitSize, _fitW: o._fitW, _fitSY: o._fitSY };
   if (o.kind === "text") return { ...base, text: o.text, field: o.field, styleId: o.styleId, fontFamily: o.fontFamily, fontWeight: o.fontWeight,
     fontStyle: o.fontStyle, fontSize: o.fontSize, charSpacing: o.charSpacing, lineHeight: o.lineHeight, fill: o.fill, textAlign: o.textAlign, width: o.width };
   if (o.kind === "line") return { ...base, x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, stroke: o.stroke, strokeWidth: o.strokeWidth, width: o.width, height: o.height };
@@ -263,7 +264,7 @@ async function objOf(sp) {
   else if (sp.kind === "motif") o = makeImage(`motif:${sp.asset}:${sp.colour || "#14532D"}`, "motif", 0, 0, 10, { asset: sp.asset, colour: sp.colour || "#14532D" });
   else if (sp.kind === "qr") o = makeQR(0, 0, 10, sp.variant === "dark", sp.qrMode);
   else if (sp.kind === "upload") { o = await new Promise(r => fabric.Image.fromURL(sp.src, i => r(i))); o.kind = "upload"; }
-  if (o) { o.set(pos); if (sp.locked) lockObj(o, true); }
+  if (o) { o.set(pos); if (sp.locked) lockObj(o, true); for (const k of FIT_KEYS) if (sp[k] != null) o[k] = sp[k]; }
   return o;
 }
 function snapshot() {
@@ -304,8 +305,11 @@ function drawBrand(canvases, F, tpl) {
         const txt = e.field ? fieldText(e.field) : (e.text || "");
         o = makeText(txt, e.style, { abs: size, x: P(e.x), y: 0, w: L(e.w), align: e.align || "left", colour: e.color ? COLHEX(e.color) : st.colour, field: e.field || null });
         if (e.italic != null) o.set("fontStyle", e.italic ? "italic" : "normal");
-        o.set("top", P(e.y) - 0.879 * size);           // Brand's y is the first line's baseline
-        if (e.rot) o.set("angle", e.rot);
+        // Brand's (x, y) is where the first line's baseline starts. Upright: y is the baseline. Turned a quarter
+        // (rot ±90, turned about its top-left corner): the text starts at y and the baseline is the line x.
+        if (e.rot === -90) o.set({ angle: -90, top: P(e.y), left: P(e.x) - 0.879 * size });
+        else if (e.rot === 90) o.set({ angle: 90, top: P(e.y), left: P(e.x) + 0.879 * size });
+        else { o.set("top", P(e.y) - 0.879 * size); if (e.rot) o.set("angle", e.rot); }
       } else if (e.type === "symbol") {
         const key = "symbol-" + (e.mode || "colour-on-light");
         o = makeImage("symbol:" + key, "symbol", P(e.x), P(e.y), L(e.w), { variant: e.mode, asset: key });
@@ -327,7 +331,8 @@ function drawBrand(canvases, F, tpl) {
       } else if (e.type === "icon") {
         o = makeImage(`icon:${e.name}:#16130E`, "icon", P(e.x), P(e.y), L(e.w), { asset: e.name, colour: "#16130E" });
       } else if (e.type === "motif") {
-        o = makeImage(`motif:${e.name}:#14532D`, "motif", P(e.x), P(e.y), L(e.w), { asset: e.name, colour: "#14532D" });
+        const mc = (e.color && COLHEX(e.color)) || "#14532D";
+        o = makeImage(`motif:${e.name}:${mc}`, "motif", P(e.x), P(e.y), L(e.w), { asset: e.name, colour: mc });
       }
       if (!o) continue;
       if (e.opacity != null && e.type !== "pattern") o.set("opacity", e.opacity);
@@ -335,12 +340,27 @@ function drawBrand(canvases, F, tpl) {
     }
   });
 }
+const HIDDEN_TPL = new Set([]); // templates under 90 go here until Brand fixes them
+// ★ 19 Dec 2026 — my starters that fail the long-name / safe-line / overlap test on that format, hidden until fixed
+const HIDE_OURS = { card: ["Left rule"], envelope: ["Left rule"], letterhead: ["Left rule"], signature: ["Deep front", "Quiet lockup", "Sindoor note"],
+  idcard: ["Centred", "Deep front", "Green front", "Jaali whisper", "Left rule", "Quiet lockup", "Sindoor note", "With QR"],
+  ig: ["Now open (QR)"], status: ["Now open (QR)"] };
 function templatesFor(F) {
-  const brand = KIT.templates.filter(t => t.format === F.id).map(t => ({ label: t.name, brand: true, tpl: t, festive: (t.tags || []).includes("festive") }));
-  const ours = recipesFor(F).map(r => ({ label: r.label, recipe: r, festive: r.kind === "display" && /temple|paisley|dots|festive|deep/i.test(r.label) }));
+  const brand = KIT.templates.filter(t => t.format === F.id && !HIDDEN_TPL.has(t.id)).map(t => ({ label: t.name, brand: true, tpl: t, festive: (t.tags || []).includes("festive") }));
+  const ours = recipesFor(F).filter(r => !(HIDE_OURS[F.id] || []).includes(r.label)).map(r => ({ label: r.label, recipe: r, festive: r.kind === "display" && /temple|paisley|dots|festive|deep/i.test(r.label) }));
   return [...brand, ...ours];
 }
-function drawTemplate(canvases, item) { if (item.brand) drawBrand(canvases, S.F, item.tpl); else drawRecipe(builder(canvases), S.F, dataResolved(), item.recipe); }
+function drawTemplate(canvases, item) {
+  // laid out with the SAMPLE details (the layout the template was designed for), then the real details go in and
+  // reflow makes room — so a template that measures its own text never makes room twice
+  const keep = S.data; S.data = {};
+  try { if (item.brand) drawBrand(canvases, S.F, item.tpl); else drawRecipe(builder(canvases), S.F, dataResolved(), item.recipe); }
+  finally { S.data = keep; }
+  const d = dataResolved();
+  canvases.forEach(c => { if (!c.getObjects) return; settle(c);
+    c.getObjects().forEach(o => { if (o.kind === "text" && o.field) { const v = fieldValue(o, d); if (v != null && o.text !== v) o.set("text", v); } });
+    reflow(c); });
+}
 function applyRecipe(idx) {
   const list = templatesFor(S.F), it = list[((idx % list.length) + list.length) % list.length];
   S.pages.forEach(c => { c.clear(); c.backgroundColor = "#FFFFFF"; });
@@ -381,24 +401,89 @@ function renderForm() {
   $("#qrmode").value = S.qrMode = store.get("qrmode", "vcard");
   $("#qrmode").onchange = e => { S.qrMode = e.target.value; store.set("qrmode", S.qrMode); liveFields(); };
 }
+// ★ 19 Dec 2026 (Chief's hands-on test): a long name wrapped onto the title below it. Every page now keeps each piece's
+// HOME position (where the template put it). A field text that needs more lines than the template's own sample first
+// shrinks — down to 80 % of its size, never under the floor — and if it still needs more room, everything below it in
+// its column moves down by exactly the extra height. Shorter text puts everything back home.
+function fieldValue(o, d) {
+  const st = KIT.styles[o.styleId] || {};
+  let v = o.field === "contacts" ? [d.phone, d.email, d.website].filter(Boolean).join(o.text.includes("·") ? (o.text.includes("   ·   ") ? "   ·   " : "  ·  ") : "\n")
+    : o.field === "addressblock" ? [d.office, d.address].filter(Boolean).join("\n")
+    : o.field === "footline" ? [d.office, d.address].filter(Boolean).join(" · ").replace(/,?\s*\n\s*/g, ", ")
+    : o.field === "initial" ? (d.name || "P").trim().charAt(0).toUpperCase()
+    : d[o.field];
+  if (v == null) return null;
+  return st.upper ? v.toUpperCase() : v;
+}
+const FIT_KEYS = ["homeTop", "_fitTop", "baseH", "baseSize", "baseLines", "_fitSize", "_fitW", "_fitSY"];
+function textName(o) {
+  const f = o.field && KIT.fields.find(x => x.id === o.field);
+  if (f) return `the ${f.label.toLowerCase()}`;
+  const t = (o.text || "").trim().split("\n")[0];
+  return `"${t.length > 24 ? t.slice(0, 23) + "…" : t}"`;
+}
+function placeholders() { const d = {}; for (const f of KIT.fields) d[f.id] = f.ph || ""; return d; }
+function textFloor() { return S.F.unit === "mm" ? 6 : (S.F.id === "signature" ? 11 : 28); }
+function settle(c) {   // record home positions and each field text's template size (from the sample text)
+  const ph = placeholders();
+  c.getObjects().forEach(o => {
+    if (o.homeTop == null) o.homeTop = o.top;
+    if (o.kind === "text" && o.field && o.baseH == null) {
+      const now = o.text, v = fieldValue(o, ph);
+      if (v != null) { o.set("text", v); o.initDimensions(); }
+      o.baseSize = o.fontSize; o.baseLines = (o._textLines || [1]).length; o.baseH = o.height * (o.scaleY || 1);
+      o.set("text", now); o.initDimensions();
+    }
+  });
+}
+function reflow(c) {
+  if (c.discardActiveObject && c.getActiveObject && c.getActiveObject() && c.getActiveObject().type === "activeSelection") c.discardActiveObject();
+  c.getObjects().forEach(o => {
+    if (o._fitTop != null && Math.abs(o.top - o._fitTop) > 0.01) o.homeTop = o.top;           // the user moved it: its new home
+    if (o.kind === "text" && o._fitSize != null && (Math.abs(o.fontSize - o._fitSize) > 0.01 || Math.abs(o.width - o._fitW) > 0.01
+        || (o.scaleY || 1) !== o._fitSY)) o.baseH = null;                                      // the user resized it: measure again
+  });
+  settle(c);
+  const objs = c.getObjects();
+  objs.forEach(o => { o.top = o.homeTop; });
+  const fl = textFloor();
+  const texts = objs.filter(o => o.kind === "text" && o.field && o.baseH != null).sort((a, b) => a.homeTop - b.homeTop);
+  for (const t of texts) {
+    t.set("fontSize", t.baseSize); t.initDimensions();
+    const least = Math.max(fl, t.baseSize * 0.8);
+    const tooBig = () => t._textLines.length > t.baseLines || (t.dynamicMinWidth || 0) > t.width + 0.1;   // more lines, or a word wider than the box
+    while (tooBig() && t.fontSize - 0.25 >= least) { t.set("fontSize", +(t.fontSize - 0.25).toFixed(2)); t.initDimensions(); }
+    const grow = t.height * (t.scaleY || 1) - t.baseH;
+    if (grow <= 0.5) continue;
+    // only what would now COLLIDE moves, and only as far as it must: each piece keeps its own gap to the piece above
+    // (at most GAPMAX), so a footer anchored at the bottom stays where it is unless the text truly reaches it
+    const GAPMAX = S.F.unit === "mm" ? 1.5 * MM2PT : 12;
+    const l = t.left, r = t.left + t.width * (t.scaleX || 1), below = t.homeTop + t.baseH - 0.5;
+    const col = objs.filter(x => { if (x === t || x.homeTop < below || isBackdrop(x)) return false;
+      const xb = x.getBoundingRect(true, true); return !(xb.left >= r || xb.left + xb.width <= l); }).sort((a, b) => a.homeTop - b.homeTop);
+    let prevHomeB = t.homeTop + t.baseH, prevB = t.top + t.height * (t.scaleY || 1);
+    for (const x of col) {
+      const h = x.getBoundingRect(true, true).height;
+      const need = prevB + Math.max(0, Math.min(x.homeTop - prevHomeB, GAPMAX));
+      if (x.top < need) x.top = need;
+      prevHomeB = Math.max(prevHomeB, x.homeTop + h); prevB = Math.max(prevB, x.top + h);
+    }
+  }
+  objs.forEach(o => { o.setCoords(); o._fitTop = o.top; if (o.kind === "text") { o._fitSize = o.fontSize; o._fitW = o.width; o._fitSY = o.scaleY || 1; } });
+}
+
 let liveT = null;
 function liveFields() {
   clearTimeout(liveT); liveT = setTimeout(() => {
     const d = dataResolved();
     S.pages.forEach(c => { c.getObjects().forEach(o => {
       if (o.kind === "text" && o.field) {
-        const st = KIT.styles[o.styleId] || {};
-        let v = o.field === "contacts" ? [d.phone, d.email, d.website].filter(Boolean).join(o.text.includes("·") ? (o.text.includes("   ·   ") ? "   ·   " : "  ·  ") : "\n")
-          : o.field === "addressblock" ? [d.office, d.address].filter(Boolean).join("\n")
-          : o.field === "footline" ? [d.office, d.address].filter(Boolean).join(" · ").replace(/,?\s*\n\s*/g, ", ")
-          : o.field === "initial" ? (d.name || "P").trim().charAt(0).toUpperCase()
-          : d[o.field];
+        const v = fieldValue(o, d);
         if (v == null) return;
-        if (st.upper) v = v.toUpperCase();
         if (o.text !== v) o.set("text", v);
       }
       if (o.kind === "qr") { const w = o.getScaledWidth(); o.setElement(qrCanvas(o.variant === "dark", o.qrMode)); o.scaleToWidth(w); }
-    }); c.requestRenderAll(); });
+    }); reflow(c); c.requestRenderAll(); });
     $("#tpls").dataset.stale = "1"; score(); autosave();
   }, 120);
 }
@@ -520,21 +605,33 @@ function bgUnder(c, o) {
     const b = edges(r); if (e.c >= b.l && e.c <= b.r && e.m >= b.t && e.m <= b.b) return r.fill; } }
   return c.backgroundColor || "#FFFFFF";
 }
-function isBackdrop(o) { const t = trimU(); const e = edges(o); return o.kind === "pattern" || ((o.type === "rect") && e.w >= t.w * 0.95 && e.h >= t.h * 0.95) || (o.kind === "shape" && o.type === "rect" && (!o.fill || o.fill === "transparent") && e.w > t.w * 0.8); }
+function edgeBand(o, t, e) { // a rule/band printed off the edge: runs the full side AND reaches out to the bleed edge
+  if (o.type !== "rect" || !(bleedMM() > 0)) return false; const sl = 0.3 * U(), W = t.w + 2 * t.x, H = t.h + 2 * t.y;
+  return (e.w >= t.w * 0.95 && (e.t <= sl || e.b >= H - sl)) || (e.h >= t.h * 0.95 && (e.l <= sl || e.r >= W - sl)); }
+function isBackdrop(o) { const t = trimU(); const e = edges(o); return o.kind === "pattern" || edgeBand(o, t, e) || ((o.type === "rect") && e.w >= t.w * 0.95 && e.h >= t.h * 0.95) || (o.kind === "shape" && o.type === "rect" && (!o.fill || o.fill === "transparent") && e.w > t.w * 0.8); }
 function score() {
   clearTimeout(score.t); score.t = setTimeout(score.now, 60);
 }
 score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · contrast 15 · fonts+colours 15 · text floor 10 · alignment 10 · breathing room 10
   if (!S.pages.length) return;
   const s = safeU(), t = trimU(), u = U(), digital = S.F.unit === "px";
-  const floor = digital ? (S.F.id === "signature" ? 11 : 28) : (S.F.family === "small" ? 5 : 6); // px on screens, pt on paper
+  const floor = digital ? (S.F.id === "signature" ? 11 : 28) : 6; // px on screens, pt on paper (Brand 19 Dec: 6 pt everywhere, cards too)
   const logoMin = digital ? 40 : 4 * MM2PT;                                                      // logo / symbol height
   let n = 0, inSafe = 0, small = 0, lowC = 0, textN = 0, fonts = new Set(), colours = new Set(), logoN = 0, logoMinOK = 0, clearOK = true,
       aligned = 0, alignN = 0, maxEls = 0, festive = !!S.festive, coverage = 0, used = new Set(), websiteBeside = false;
   const warns = [];
   const website = (fieldText("website") || "").toLowerCase();
+  const perSide = [], overlaps = []; let printBreak = 0;
   S.pages.forEach((c, pi) => {
+    const colours = new Set(); perSide.push(colours);   // colours count per side (Brand 19 Dec: "each side has 2 colours")
     const objs = c.getObjects(); const ed = objs.map(edges); let els = 0, area = 0;
+    // ★ 19 Dec 2026 (Chief's test): two pieces of text that touch can never score as print-ready
+    const tx = objs.map((o, i) => [o, ed[i]]).filter(([o]) => o.kind === "text" && (o.text || "").trim());
+    for (let a = 0; a < tx.length; a++) for (let b = a + 1; b < tx.length; b++) {
+      const [oa, A] = tx[a], [ob, B] = tx[b], tol = S.F.unit === "mm" ? 0.3 * MM2PT : 3;
+      if (A.l < B.r - tol && B.l < A.r - tol && A.t < B.b - tol && B.t < A.b - tol)
+        overlaps.push(`${S.F.pages[pi]}: ${textName(oa)} runs into ${textName(ob)} — move one or shorten it`);
+    }
     if (/#B3261E/i.test(c.backgroundColor || "")) festive = true;
     const bgHex = hexU(c.backgroundColor || "#FFFFFF"); if (!FREE.has(bgHex)) colours.add(bgHex);
     objs.forEach((o, i) => {
@@ -546,7 +643,8 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
       if (isBackdrop(o)) return;
       const e = ed[i]; n++; els++; area += e.w * e.h;
       const inside = e.l >= s.x - 0.3 * u && e.r <= s.x + s.w + 0.3 * u && e.t >= s.y - 0.3 * u && e.b <= s.y + s.h + 0.3 * u;
-      if (inside) inSafe++; else warns.push(`${S.F.pages[pi]}: something sits outside the safe line — the printer may trim it`);
+      if (inside) inSafe++; else if (o.kind === "text" || o.kind === "logo" || o.kind === "symbol" || o.kind === "qr") printBreak++;
+      if (!inside) warns.push(`${S.F.pages[pi]}: ${o.kind === "text" ? textName(o) : (o.kind === "logo" ? "the logo" : o.kind === "symbol" ? "the symbol" : "a " + o.kind)} sits outside the safe line — the printer may trim it`);
       if (o.kind === "text") {
         textN++; const sz = o.fontSize * (o.scaleY || 1);
         fonts.add(o.fontFamily);
@@ -559,7 +657,7 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
       }
       if (o.kind === "logo" || o.kind === "symbol") {
         logoN++;
-        if (e.h >= logoMin - 0.01) logoMinOK++; else warns.push(`${S.F.pages[pi]}: the ${o.kind === "logo" ? "logo" : "symbol"} is too small (keep it ${digital ? "40 px" : "4 mm"} tall or more)`);
+        if (e.h >= logoMin - (digital ? 0.5 : 0.05)) logoMinOK++; else warns.push(`${S.F.pages[pi]}: the ${o.kind === "logo" ? "logo" : "symbol"} is too small (keep it ${digital ? "40 px" : "4 mm"} tall or more)`);
         const pad = o.kind === "logo" ? e.h : e.h * 0.25;   // lockup: clear space = the symbol's height
         objs.forEach((x, j) => { if (j === i || isBackdrop(x)) return; const f = ed[j];
           if (f.l <= e.l && f.r >= e.r && f.t <= e.t && f.b >= e.b) return;            // a panel it sits on
@@ -578,7 +676,8 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
   if (small) warns.push(`${small} text${small > 1 ? "s are" : " is"} under ${floor} ${digital ? "px" : "pt"} — too small to read`);
   if (lowC) warns.push(`${lowC} text${lowC > 1 ? "s are" : " is"} hard to read on ${lowC > 1 ? "their" : "its"} background`);
   if (fonts.size > 2) warns.push("More than two fonts");
-  if (colours.size > 3) warns.push(`${colours.size} colours in use — keep it to three (paper is free)`);
+  const nCol = Math.max(0, ...perSide.map(x => x.size));
+  if (nCol > 3) warns.push(`${nCol} colours in use — keep it to three (paper is free)`);
   if (stationery && coverage > 0.45) warns.push("It's getting busy — stationery breathes best with half the face empty");
   const fr = (a, b) => b ? a / b : 1;
   const alignFrac = fr(aligned, alignN);
@@ -586,12 +685,16 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
     ["Inside the safe line", 20, fr(inSafe, n)],
     ["Logo there, big enough, with room", 20, logoN ? 0.4 + 0.3 * fr(logoMinOK, logoN) + 0.3 * (clearOK ? 1 : 0) : 0],
     ["Easy to read (contrast)", 15, textN ? 1 - Math.min(1, lowC / textN * 2) : 1],
-    ["Two fonts, three colours", 15, (fonts.size <= 2 ? 0.5 : 0) + (colours.size <= 3 ? 0.5 : colours.size === 4 ? 0.2 : 0)],
+    ["Two fonts, three colours", 15, (fonts.size <= 2 ? 0.5 : 0) + (nCol <= 3 ? 0.5 : nCol === 4 ? 0.2 : 0)],
     ["Every word big enough", 10, textN ? 1 - Math.min(1, small / textN * 2) : 1],
-    ["Lined up", 10, alignFrac >= 0.8 ? 1 : alignFrac / 0.8],
+    ["Lined up, nothing overlapping", 10, overlaps.length ? 0 : alignFrac >= 0.8 ? 1 : alignFrac / 0.8],
     ["Room to breathe", 10, stationery ? (coverage <= 0.45 ? 1 : Math.max(0, 1 - (coverage - 0.45) * 3)) : 1],
   ];
-  const total = Math.round(parts.reduce((a, [, w, v]) => a + w * Math.max(0, Math.min(1, v)), 0));
+  warns.unshift(...overlaps);
+  let total = Math.round(parts.reduce((a, [, w, v]) => a + w * Math.max(0, Math.min(1, v)), 0));
+  if (overlaps.length) total = Math.min(total, 79);   // overlapping words are never print-ready
+  // ★ 19 Dec 2026 (Chief): words, logo or QR past the safe line, or text under the floor, spoil a print job — never 90+
+  if (printBreak || small) total = Math.min(total, 84);
   const uniq = [...new Set(warns)];
   const ready = total >= 90 && !uniq.length;
   const cards = gallery().filter(g => g.snap && g.snap.format === "card").length;
@@ -599,7 +702,7 @@ score.now = function () { // Brand's table (SPEC.md): safe 20 · logo 20 · cont
     ["Print-ready!", ready, "90+, bleed filled, nothing to fix"],
     ["Minimalist", maxEls <= 5, "five pieces or fewer"],
     ["Festive", festive, "a festive template, border or motif"],
-    ["Clean lines", alignN > 0 && aligned === alignN, "every piece lined up"],
+    ["Clean lines", alignN > 0 && aligned === alignN && !overlaps.length, "every piece lined up, nothing overlapping"],
     ["Card shark", cards >= 5, "five visiting cards saved"],
     ["Full kit", ["lockup", "symbol", "pattern", "icon"].every(k => used.has(k)), "used the lockup, symbol, a pattern and an icon"],
   ];
