@@ -1,0 +1,101 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Peanuts Brand Studio</title>
+<style>
+:root{--g:#14532D;--deep:#0D2419;--leaf:#7FC796;--iv:#F6F1E7;--ink:#16130E;--sin:#B3261E;--amb:#E8A33D;--q:#7A7466;--hair:#DCD5C6}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{font:14px/1.4 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);background:var(--iv);overflow:hidden;opacity:0;transition:opacity .3s}
+body.ready{opacity:1}
+header{height:58px;background:var(--iv);color:var(--ink);border-bottom:1px solid var(--hair);display:flex;align-items:center;gap:10px;padding:0 14px}
+header .brand{display:flex;align-items:center;gap:10px;margin-right:8px}header .brand img{height:26px}
+header .brand b{font:300 20px 'Newsreader',serif;color:var(--g);letter-spacing:.01em;white-space:nowrap}
+header select{height:36px;border-radius:8px;border:1px solid var(--hair);padding:0 10px;font:500 14px 'Hanken Grotesk';background:#fff;color:var(--ink);max-width:290px}
+header button{height:36px;border-radius:8px;border:1px solid var(--hair);background:#fff;color:var(--ink);font:600 13.5px 'Hanken Grotesk';padding:0 12px;cursor:pointer;white-space:nowrap}
+header button:hover{border-color:var(--g)}header button.on{background:#EAF3EC;border-color:var(--g);color:var(--g)}
+header button.dl{background:#fff;color:var(--g);border-color:var(--g)}header button.primary{background:var(--g);color:#fff;border-color:var(--g)}header button.dl:disabled{opacity:.4;cursor:not-allowed}
+header .sp{flex:1}
+main{display:grid;grid-template-columns:300px 1fr 290px;height:calc(100% - 58px)}
+aside{background:#fff;border-right:1px solid var(--hair);overflow:auto;display:flex;flex-direction:column}
+aside.r{border-right:0;border-left:1px solid var(--hair)}
+.tabs{display:flex;border-bottom:1px solid var(--hair);position:sticky;top:0;background:#fff;z-index:2}
+.tabs button{flex:1;height:44px;border:0;background:none;font:600 13px 'Hanken Grotesk';color:var(--q);cursor:pointer;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--g);border-bottom-color:var(--g)}
+.panel{display:none;padding:12px 14px 30px}.panel.on{display:block}
+h4{font:400 15px 'Newsreader',serif;color:var(--g);margin:16px 0 8px}#tpls h4.span{grid-column:1/-1;margin:6px 0 0}
+.hint{color:var(--q);font-size:12.5px;margin:8px 0}
+#tpls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tpl{border:1px solid var(--hair);background:var(--iv);border-radius:10px;padding:8px 6px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .12s,box-shadow .12s}
+.tpl:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(20,83,45,.14);border-color:var(--g)}
+.tpl canvas{box-shadow:0 1px 4px rgba(0,0,0,.15);background:#fff;max-width:100%}.tpl span{font:600 12px 'Hanken Grotesk'}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.el{border:1px solid var(--hair);background:#fff;border-radius:8px;height:56px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:6px;transition:border-color .1s, transform .1s}
+.el:hover{border-color:var(--g);transform:scale(1.03)}.el img{max-width:100%;max-height:100%;border-radius:4px;padding:2px}
+.el.wide{grid-column:span 3;height:40px;justify-content:flex-start;gap:10px;padding:0 10px}.el.wide em{font-style:normal;font-weight:500}
+.el.wide span{width:46px;height:28px;border-radius:4px;background-size:22px;border:1px solid var(--hair)}
+.el.txt em{font-size:15px;color:var(--g)}
+.upload{display:block;border:1.5px dashed var(--hair);border-radius:8px;padding:12px;text-align:center;cursor:pointer;color:var(--g);font-weight:600}.upload input{display:none}
+#form label{display:block;font:600 12px 'Hanken Grotesk';color:var(--q);margin:10px 0 0}
+#form input,#form textarea,#form select{display:block;width:100%;margin-top:4px;border:1px solid var(--hair);border-radius:8px;padding:9px 10px;font:15px 'Hanken Grotesk';color:var(--ink);background:#fff}
+#form input:focus,#form textarea:focus{outline:2px solid var(--leaf);border-color:var(--g)}
+#stage{position:relative;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:16px 24px 30px;background:var(--iv)}
+.bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+#pagetabs{display:flex;gap:4px;background:#fff;border-radius:999px;padding:3px;border:1px solid var(--hair)}
+#pagetabs button{border:0;background:none;border-radius:999px;padding:6px 14px;font:600 13px 'Hanken Grotesk';cursor:pointer;color:var(--q)}#pagetabs button.on{background:var(--g);color:#fff}
+.bar .z{border:1px solid var(--hair);background:#fff;border-radius:8px;height:32px;min-width:32px;cursor:pointer;font:600 14px 'Hanken Grotesk'}
+#zoomv{font:500 12px 'Hanken Grotesk';color:var(--q);min-width:44px;text-align:center}
+.pagewrap{display:none;box-shadow:0 8px 28px rgba(22,19,14,.16)}.pagewrap.on{display:block}
+.legend{margin-top:12px;font-size:12px;color:var(--q);display:flex;gap:16px}.legend i{display:inline-block;width:18px;height:0;border-top:1.5px dashed var(--g);vertical-align:middle;margin-right:5px}.legend i.b{border-top:6px solid rgba(179,38,30,.18)}
+.scorebox{padding:16px 16px 6px;text-align:center;border-bottom:1px solid var(--hair)}
+#ring{--p:0;width:128px;height:128px;border-radius:50%;margin:4px auto 6px;display:grid;place-items:center;background:conic-gradient(var(--g) calc(var(--p)*1%),#EEE8DA 0);transition:background .4s;position:relative}
+#ring::before{content:"";position:absolute;inset:11px;border-radius:50%;background:#fff}
+#ring.ready{background:conic-gradient(var(--amb) calc(var(--p)*1%),#EEE8DA 0)}
+#ring div{position:relative;text-align:center}#scoreNum{font:300 44px/1 'Newsreader',serif;color:var(--g)}#ring small{display:block;font:600 10px 'Hanken Grotesk';letter-spacing:.16em;color:var(--q)}
+#stars{font-size:20px;letter-spacing:2px;color:#E2DACB}#stars .f{color:var(--amb)}#stars .h{background:linear-gradient(90deg,var(--amb) 50%,#E2DACB 50%);-webkit-background-clip:text;color:transparent}
+#stars i{font-style:normal}
+#badges{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:10px 0}
+.badge{font:600 11px 'Hanken Grotesk';border:1px solid var(--hair);color:#B8B0A0;border-radius:999px;padding:3px 9px}
+.badge.on{background:var(--g);border-color:var(--g);color:#fff;animation:pop .35s}
+@keyframes pop{0%{transform:scale(.6)}70%{transform:scale(1.12)}100%{transform:scale(1)}}
+#parts{list-style:none;padding:0 16px;margin:10px 0}#parts li{display:flex;justify-content:space-between;font-size:12.5px;padding:4px 0;border-bottom:1px dotted var(--hair)}
+#parts li.ok b{color:var(--g)}#parts li.mid b{color:var(--amb)}#parts li.no b{color:var(--sin)}
+#warns{list-style:none;padding:0 16px;margin:0}#warns li{font-size:12.5px;color:var(--sin);padding:3px 0 3px 18px;position:relative}#warns li::before{content:"!";position:absolute;left:0;font-weight:700}
+#warns li.good{color:var(--g)}#warns li.good::before{content:"✓"}
+#props{padding:4px 16px 30px}
+.kind{font:600 13px 'Hanken Grotesk';color:var(--g);margin-top:14px}
+.sw{display:flex;flex-wrap:wrap;gap:6px}.s{width:26px;height:26px;border-radius:50%;border:1px solid rgba(0,0,0,.15);cursor:pointer}.s.on{outline:2.5px solid var(--amb);outline-offset:2px}.s.none{background:#fff;color:var(--q)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}.chips button,.row button{border:1px solid var(--hair);background:#fff;border-radius:7px;padding:5px 9px;font:500 12.5px 'Hanken Grotesk';cursor:pointer}
+.chips button.on,.row button.on{background:var(--g);color:#fff;border-color:var(--g)}.row{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.row .sp{flex:1}
+button.warn{color:var(--sin)}input[type=range]{width:100%;accent-color:var(--g)}
+.gi{display:grid;grid-template-columns:56px 1fr auto auto;gap:8px;align-items:center;border-bottom:1px solid var(--hair);padding:8px 0}
+.gi img{width:56px;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.2)}.gi b{display:block;font-size:12.5px}.gi span{font-size:12px;color:var(--q)}
+.gi button{border:1px solid var(--hair);background:#fff;border-radius:7px;padding:5px 8px;cursor:pointer}
+#toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,30px);opacity:0;background:var(--ink);color:#fff;padding:11px 18px;border-radius:10px;font-weight:500;transition:.25s;pointer-events:none;z-index:9}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#confetti{position:fixed;inset:0;pointer-events:none;display:none;z-index:8}
+@media (max-width:1180px){main{grid-template-columns:260px 1fr 250px}header .brand b{display:none}}
+@media (max-width:900px){main{grid-template-columns:1fr;grid-template-rows:auto 1fr auto;overflow:auto}aside{max-height:40vh}body{overflow:auto}}
+</style></head><body>
+<header><div class="brand"><img src="data:image/png;base64,@@LOCKUP_LIGHT@@" alt="Peanuts Retail"><b>Brand Studio</b></div>
+<select id="format" aria-label="What are you making?"></select>
+<button id="undo" title="Undo (Ctrl+Z)">↶</button><button id="redo" title="Redo">↷</button>
+<button id="surprise">✨ Surprise me</button><button id="guides" class="on" title="Show the trim and safe lines">Guides</button>
+<span class="sp"></span><button id="save">Save</button><button id="pngBtn" class="dl">PNG</button><button id="pdfBtn" class="dl primary">Print PDF</button></header>
+<main>
+<aside><div class="tabs"><button class="on" data-t="pTemplates">Templates</button><button data-t="pElements">Elements</button><button data-t="pDetails">Details</button><button data-t="pMine">Mine</button></div>
+<div class="panel on" id="pTemplates"><p class="hint">Pick a start, then make it yours. Each one follows the brand rules.</p><div id="tpls"></div></div>
+<div class="panel" id="pElements"><div id="elements"></div></div>
+<div class="panel" id="pDetails"><div id="form"></div></div>
+<div class="panel" id="pMine"><h4>My designs</h4><div id="gallery"></div></div>
+</aside>
+<section id="stage"><div class="bar"><div id="pagetabs"></div><button class="z" id="zout">−</button><span id="zoomv"></span><button class="z" id="zin">+</button></div>
+<div id="pages"></div>
+<div class="legend"><span><i></i>safe line — keep words inside</span><span><i class="b"></i>bleed — trimmed off</span></div></section>
+<aside class="r"><div class="scorebox"><div id="ring"><div><div id="scoreNum">0</div><small>BRAND SCORE</small></div></div><div id="stars"></div><div id="badges"></div></div>
+<ul id="parts"></ul><ul id="warns"></ul><div id="props"></div></aside>
+</main><div id="toast"></div><canvas id="confetti"></canvas>
+<script>@@LIBS@@</script>
+<script>@@BRAND@@
+@@DATA@@</script>
+<script>@@KIT@@
+@@TEMPLATES@@
+@@APP@@</script>
+</body></html>
