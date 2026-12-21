@@ -81,3 +81,11 @@ def test_morning_report_names_split_the_repeats():
 def test_no_days_loaded_says_so():
     import rollout_view as RV
     assert RV._data({"last_day": ""}, False) == "no days loaded yet · not in vfl tab"
+
+
+def test_wizapp_store_says_files_arrive_not_loaded():
+    import rollout_view as RV
+    assert RV._data({"last_day": ""}, False, "wizapp") == "WizApp POS · files arriving, not loaded yet"
+    df, _, _ = RV.table({"as_of": "2026-12-21T09:40", "stores": [{"store": 9, "name": "Cobb Cosmos Mall", "vfl": False,
+                         "agent": {"pos": "wizapp"}, "data": {"last_day": ""}}]})
+    assert df["Daily data"].iloc[0].startswith("WizApp POS")

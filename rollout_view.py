@@ -71,9 +71,11 @@ def _cam(c):
     return " · ".join(b for b in [rec if rec != "none" else "", f"counting {cnt}" if cnt != "none" else ""] if b)
 
 
-def _data(d, vfl=True):
+def _data(d, vfl=True, pos=""):
     d = d or {}
-    if not d.get("last_day"):                # 21 Dec: say it, never a bare dash (9 Cobb: a PC, but no day loaded yet)
+    if not d.get("last_day"):                # 21 Dec: say it, never a bare dash
+        if str(pos or "").lower() == "wizapp":   # Ops 21 Dec: 9 Cobb's POS is WizApp; the loader reads Ginesys only (on purpose, 10 Dec)
+            return "WizApp POS · files arriving, not loaded yet"
         return "no days loaded yet" + (" · not in vfl tab" if vfl is False else "")
     out = f"{_day(d['last_day'])} {d.get('state') or ''}".strip()
     if d.get("vfl_tab_day"):
@@ -122,7 +124,7 @@ def table(rec, names=None) -> tuple[pd.DataFrame, dict, str]:
         rows.append({"Store": f"{s.get('store')} {nm[str(s.get('store'))]}".strip(),
                      "Store PC": f"{a.get('version') or '—'} · {a.get('channel') or 'stable'} · seen {_seen(a.get('pc_last_seen'))}",
                      "Health": health, "Alterations counter": _alt(alt), "Customer orders": _ord(s.get("orders")),
-                     "Daily data": _data(s.get("data"), s.get("vfl")), "Cameras": _cam(s.get("cameras")),
+                     "Daily data": _data(s.get("data"), s.get("vfl"), (s.get("agent") or {}).get("pos") or s.get("pos")), "Cameras": _cam(s.get("cameras")),
                      "Waiting for": _note(s.get("pending")), "_region": s.get("region") or ""})
         n["stores"] += 1
         n["pilot"] += (a.get("channel") == "pilot")
