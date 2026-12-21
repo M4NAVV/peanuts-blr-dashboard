@@ -57,3 +57,43 @@ def test_pos_read_but_none_open_is_never_all_clear():
     assert len(OP.pages(rec, "107", "Grand")) == 1
     assert OP._checking({"orders": [], "pos_orders": 0}) is None
     assert OP._checking({"orders": [{"state": "waiting"}], "pos_orders": 5}) is None
+
+
+# ★ 21 Dec 2026 (Manav #106 + Chief): the full mobile is on the MANAGER pack's orders page only. These fail if a
+# mobile (any run of 10+ digits) reaches the directors' card or lines, or if the manager page drops the number.
+import re as _re
+
+_MREC = {"day": "2026-12-20", "stores": {"107": {"as_of": "2026-12-20", "pos_orders": 3, "pos_lines": 4, "yesterday": {}, "mtd": [],
+         "orders": [
+             {"order_no": "PSO/9/Dec-26", "customer_name": "Test One", "mobile": "9000000001", "salesperson": "A",
+              "state": "arrived", "days_held": 3, "flags": [], "item": "CTSD1440V327-Teal Green  M; CTSD1440V327-Teal Green L x2",
+              "lines_in": 2, "lines_open": 2},
+             {"order_no": "PSO/10/Dec-26", "customer_name": "Test Two", "mobile": "919000000002", "salesperson": "B",
+              "state": "waiting", "due_date": "2026-12-01", "flags": ["past_due", "part_arrived"], "item": "A1-Red M; B2-Blue L",
+              "lines_in": 1, "lines_open": 2}]}}}
+
+
+def test_no_mobile_on_directors_card_or_lines():
+    import datetime as dt
+    html = OP.director_card(_MREC, dt.date(2026, 12, 20), {"107": "Grand"})
+    lines = " ".join(OP.director_lines(_MREC, {"107": "Grand"}))
+    for text in (html, lines):
+        assert not _re.search(r"\d{10}", _re.sub(r"\s", "", _re.sub(r"<[^>]+>", " ", text))), "a mobile reached the directors"
+        assert "9000000001" not in text and "90000 00001" not in text
+
+
+def test_manager_page_shows_mobile_and_part_arrived():
+    secs = OP.sections(_MREC["stores"]["107"], "2026-12-20")
+    call = [s for s in secs if s[0] == "arrived"][0]
+    assert call[4][0]["MOBILE"] == "90000 00001"
+    assert call[4][0]["ITEM"] == "CTSD1440V327 Teal Green: M, L ×2"
+    part = [s for s in secs if s[0] == "part"][0]
+    assert part[4][0]["IN"] == "1 of 2 in" and "MOBILE" not in part[4][0]
+    assert not [s for s in secs if s[0] == "waiting"]          # a part-arrived order is not also 'waiting past due'
+    assert len(OP.pages(_MREC, "107", "Grand")) == 1
+
+
+def test_wrapped_cells_never_overlap():
+    rows = [{"ITEM": "X" * 400, "DAYS": 3}]
+    img = OP._wrap_table(rows, [("ITEM", "text", "ITEM"), ("DAYS", "int", "DAYS")], 1200, 30)
+    assert img.width <= 1200 and img.height > 120                 # the long word broke into lines inside its column
