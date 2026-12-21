@@ -51,8 +51,14 @@ def _d(s):
     return f"{pd.Timestamp(s):%a %d %b}" if s else "—"
 
 
+def _nm(v):
+    """POS names for display: drop the trailing ' .' / ' . .' the POS pads them with (Chief 21 Dec) — display only."""
+    import re
+    return re.sub(r"(\s*\.)+\s*$", "", str(v or "")).strip()
+
+
 def _who(o):
-    return (o.get("salesperson") or "").strip() or "—"
+    return _nm(o.get("salesperson")) or "—"
 
 
 def _mob(o):
@@ -245,7 +251,7 @@ def sections(st, asof):
                 "Nothing waiting for a call.",
                 [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                  ("SOLD BY", "text", "SOLD BY"), ("DAYS", "int", "DAYS\nHERE")],
-                [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o) +
+                [{"ORDER": o["order_no"], "CUSTOMER": _nm(o.get("customer_name")) or "—", "MOBILE": _mob(o), "ITEM": _items(o) +
                   ("\n· check it is theirs" if "no_receipt_after_order" in (o.get("flags") or []) else ""),
                   "SOLD BY": _who(o), "DAYS": int(o.get("days_held") or 0)} for o in a]))
     c = sorted(by["coming"], key=lambda o: ("missed_date" not in (o.get("flags") or []), o.get("coming_on") or ""))
@@ -255,7 +261,7 @@ def sections(st, asof):
                     (f"{miss} missed the day they gave: call again." if miss else "Keep the piece ready for the day they gave."),
                     [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                      ("SOLD BY", "text", "SOLD BY"), ("COMING", "text", "COMING ON")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o),
+                    [{"ORDER": o["order_no"], "CUSTOMER": _nm(o.get("customer_name")) or "—", "MOBILE": _mob(o), "ITEM": _items(o),
                       "SOLD BY": _who(o), "COMING": _d(o.get("coming_on")) +
                       (" · MISSED" if "missed_date" in (o.get("flags") or []) else "")} for o in c]))
     h = sorted(by["holding"], key=late)
@@ -266,7 +272,7 @@ def sections(st, asof):
                     [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                      ("SOLD BY", "text", "SOLD BY"), ("PAID", "text", "PAID"), ("HELD", "text", "HELD"),
                      ("COMING", "text", "COMING ON")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o),
+                    [{"ORDER": o["order_no"], "CUSTOMER": _nm(o.get("customer_name")) or "—", "MOBILE": _mob(o), "ITEM": _items(o),
                       "SOLD BY": _who(o), "PAID": "in full" if o.get("paid") == "full" else f"advance {inr(o.get('deposit'))}",
                       "HELD": f"{int(o.get('days_held') or 0)} days" + (" · 30+" if "held_30" in (o.get("flags") or [])
                                                                         else " · 7+" if "held_7" in (o.get("flags") or []) else ""),
@@ -279,7 +285,7 @@ def sections(st, asof):
                     "Some pieces are in, not all. Keep them aside; call only when the whole order is in.",
                     [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("ITEM", "text", "ITEM"),
                      ("IN", "text", "PIECES IN"), ("SOLD BY", "text", "SOLD BY"), ("DUE", "text", "DUE")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "ITEM": _items(o), "IN": _part(o),
+                    [{"ORDER": o["order_no"], "CUSTOMER": _nm(o.get("customer_name")) or "—", "ITEM": _items(o), "IN": _part(o),
                       "SOLD BY": _who(o), "DUE": _d(o.get("due_date"))} for o in pa]))
     w = sorted([o for o in by["waiting"] if "past_due" in (o.get("flags") or []) and "part_arrived" not in (o.get("flags") or [])],
                key=lambda o: o.get("due_date") or "")
@@ -288,14 +294,14 @@ def sections(st, asof):
                     "Not in the store yet and the promised day has gone: chase the piece, tell the customer.",
                     [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                      ("SOLD BY", "text", "SOLD BY"), ("DUE", "text", "DUE")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o),
+                    [{"ORDER": o["order_no"], "CUSTOMER": _nm(o.get("customer_name")) or "—", "MOBILE": _mob(o), "ITEM": _items(o),
                       "SOLD BY": _who(o), "DUE": _d(o.get("due_date"))} for o in w]))
     f = [o for o in orders if {"no_salesperson", "no_due_date"} & set(o.get("flags") or [])]
     if f:
         out.append(("flags", f"Fix in the POS — missing salesperson or due date · {len(f)}",
                     "Every order needs both, so it is chased and credited.",
                     [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MISSING", "text", "MISSING")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—",
+                    [{"ORDER": o["order_no"], "CUSTOMER": _nm(o.get("customer_name")) or "—",
                       "MISSING": " · ".join(FLAG[x] for x in ("no_salesperson", "no_due_date") if x in (o.get("flags") or []))}
                      for o in f]))
     y = st.get("yesterday") or {}
@@ -309,7 +315,7 @@ def sections(st, asof):
         rows = []
         for r in sorted(m, key=lambda r: (-int(r.get("taken") or 0), str(r.get("salesperson")))):
             t, cv = int(r.get("taken") or 0), int(r.get("converted") or 0)
-            rows.append({"WHO": (r.get("salesperson") or "").strip() or "— (no salesperson)", "T": t, "C": cv,
+            rows.append({"WHO": _nm(r.get("salesperson")) or "— (no salesperson)", "T": t, "C": cv,
                          "R": f"{100 * cv / t:.0f}%" if t else "—"})
         tt, tc = sum(r["T"] for r in rows), sum(r["C"] for r in rows)
         rows.append({"WHO": "OVERALL", "T": tt, "C": tc, "R": f"{100 * tc / tt:.0f}%" if tt else "—"})
@@ -339,9 +345,7 @@ def pages(rec, code, store, font_px: int = 30):
     if isinstance(rec, Exception) or (rec and str(code) in PILOT and str(code) not in (rec.get("stores") or {})):
         if str(code) not in PILOT or "file yet" in str(rec):
             return []
-        return [page(1, 1, [A4._caption(W, "Customer orders", "status being checked — today's orders list did not "
-                                        "arrive. Until then, check open orders on the POS before telling a customer.")],
-                     "status being checked")]
+        return []                          # ★ v4: one line on the pack instead (note / stamp), not a page
     st = ((rec or {}).get("stores") or {}).get(str(code))
     if st is None:
         return []
@@ -352,15 +356,8 @@ def pages(rec, code, store, font_px: int = 30):
            f"paid & held {cnt['holding']} · waiting for stock {cnt['waiting']}"
            + (f" (part arrived {sum('part_arrived' in (o.get('flags') or []) for o in od)})"
               if any('part_arrived' in (o.get('flags') or []) for o in od) else ""))
-    stt = _status(st)
-    if stt and stt[0] == "none":
-        sub = f"from the POS, {asof:%d %b} close · POS read {stt[1]} orders, none open"
-        return [page(1, 1, [A4._caption(W, "Customer orders", f"POS read {stt[1]} orders, none open — nothing to call "
-                                        "or chase today.")], sub)]
-    if stt:
-        sub = f"from the POS, {asof:%d %b} close · status being checked"
-        return [page(1, 1, [A4._caption(W, "Customer orders", "status being checked — the POS sent no orders list. "
-                                        "Until then, check open orders on the POS before telling a customer.")], sub)]
+    if _status(st):
+        return []                          # ★ v4 (Chief 21 Dec): none open / nothing read = one line (note / stamp)
     blocks = []
     room = A4.PAGE_H - 2 * M - 200
 
@@ -388,6 +385,51 @@ def pages(rec, code, store, font_px: int = 30):
     if cur:
         pages_.append(cur)
     return [page(k + 1, len(pages_), bl, sub) for k, bl in enumerate(pages_)]
+
+
+def note(rec, code, store):
+    """★ v4 (Chief 21 Dec: no near-empty pages) — the ONE line a pilot store gets instead of an orders page when it has
+    no open order or no list today; None when it has a real orders page (or is not on the pilot)."""
+    code = str(code)
+    if isinstance(rec, Exception) or (rec and code in PILOT and code not in (rec.get("stores") or {})):
+        if code not in PILOT or "file yet" in str(rec):
+            return None
+        return (f"Customer orders: status being checked — today's list did not arrive. "
+                "Check open orders on the POS before telling a customer.")
+    st = ((rec or {}).get("stores") or {}).get(code)
+    s = _status(st) if st is not None else None
+    if not s:
+        return None
+    if s[0] == "none":
+        return f"Customer orders: POS read {s[1]:,} orders, none open — nothing to call or chase today."
+    return "Customer orders: status being checked — the POS sent no orders list. Check open orders on the POS first."
+
+
+def stamp(pages_, rec, code, store, font_px: int = 30):
+    """Write note() at body size under the last thing on the pack's last page. If that page has no room, the line goes
+    on a short page of its own (never lost). Pages with a real orders page are returned unchanged."""
+    from PIL import ImageDraw
+    import portfolio_pdf as PP
+    import snapshots_a4 as A4
+    line = note(rec, code, store)
+    if not line or not pages_:
+        return pages_
+    out = list(pages_)
+    last = out[-1].copy()
+    g = last.convert("L").point(lambda v: 255 if v > 245 else 0)
+    box = g.point(lambda v: 255 - v).getbbox()
+    bottom = box[3] if box else A4.PRINT_MARGIN
+    reg, _ = PP._ft(font_px)
+    h = sum(reg.getmetrics())
+    y = bottom + 40
+    if y + h + A4.PRINT_MARGIN > last.height:
+        pg = last.copy()
+        pg.paste("white", (0, 0, pg.width, pg.height))
+        ImageDraw.Draw(pg).text((A4.PRINT_MARGIN, A4.PRINT_MARGIN), f"{store} — {line}", font=reg, fill=PP.INK)
+        return out + [pg]
+    ImageDraw.Draw(last).text((A4.PRINT_MARGIN, y), line, font=reg, fill=PP.INK)
+    out[-1] = last
+    return out
 
 
 def director_lines(rec, names=None):

@@ -30,8 +30,10 @@ def test_no_mobiles_anywhere():          # the sample has no `mobile`: the manag
 def test_pages_and_failures():
     assert len(OP.pages(REC, 107, "Grand Kamraj Road")) == 1
     assert OP.pages(REC, 110, "M.G. Road") == []                              # not on the pilot: no page
-    assert len(OP.pages(REC, 112, "Jayanagar")) == 1                          # pilot store missing from the file: being checked
-    assert len(OP.pages(RuntimeError("drive"), 107, "Grand Kamraj Road")) == 1  # says it could not be read
+    assert OP.pages(REC, 112, "Jayanagar") == []                              # pilot store missing: a line, not a page
+    assert "status being checked" in OP.note(REC, 112, "Jayanagar")
+    assert OP.pages(RuntimeError("drive"), 107, "Grand Kamraj Road") == []     # v4: one line via note/stamp
+    assert "status being checked" in OP.note(RuntimeError("drive"), 107, "Grand Kamraj Road")
     empty = {"day": "2026-12-20", "stores": {"107": {"orders": [], "yesterday": {}, "mtd": []}}}
     keys = [s[0] for s in OP.sections(empty["stores"]["107"], "2026-12-20")]
     assert keys == ["arrived", "yday"]                                        # call-today always shows
@@ -58,14 +60,16 @@ def test_no_open_orders_wording():
                                            "112": {"as_of": "2026-12-20", "orders": [], "pos_orders": 0}}}
     assert OP.director_lines(rec, {"107": "Grand", "112": "Jayanagar"}) == [
         "Grand: POS read 33 orders, none open", "Jayanagar: status being checked"]
-    assert len(OP.pages(rec, "107", "Grand")) == 1 and len(OP.pages(rec, "112", "Jayanagar")) == 1
+    assert OP.pages(rec, "107", "Grand") == [] and OP.pages(rec, "112", "Jayanagar") == []     # v4: no near-empty page
+    assert OP.note(rec, "107", "Grand").startswith("Customer orders: POS read 33 orders, none open")
+    assert "status being checked" in OP.note(rec, "112", "Jayanagar")
     assert OP._status({"orders": [{"state": "waiting"}], "pos_orders": 5}) is None
     html = OP.director_card(rec, dt.date(2026, 12, 20), {"107": "Grand", "112": "Jayanagar"})
     assert "status being checked" in html and "none open" not in html.split("Grand")[0]
     gone = RuntimeError("orders file not readable")
     assert OP.director_lines(gone) == ["Customer orders: status being checked."]
-    assert len(OP.pages(gone, "107", "Grand")) == 1                  # a pilot store says so
-    assert OP.pages(gone, "110", "M.G. Road") == []                  # a store not on the pilot shows nothing
+    assert OP.pages(gone, "107", "Grand") == [] and "status being checked" in OP.note(gone, "107", "Grand")
+    assert OP.pages(gone, "110", "M.G. Road") == [] and OP.note(gone, "110", "M.G. Road") is None
     assert OP.pages(RuntimeError("no orders file yet"), "107", "Grand") == []      # before the pilot
 
 
@@ -107,3 +111,16 @@ def test_wrapped_cells_never_overlap():
     rows = [{"ITEM": "X" * 400, "DAYS": 3}]
     img = OP._wrap_table(rows, [("ITEM", "text", "ITEM"), ("DAYS", "int", "DAYS")], 1200, 30)
     assert img.width <= 1200 and img.height > 120                 # the long word broke into lines inside its column
+
+
+def test_stamp_and_names():
+    """v4 (Chief 21 Dec): the note goes under the last thing on the pack's last page; POS name padding dropped."""
+    from PIL import Image
+    pg = Image.new("RGB", (2480, 3508), "white")
+    rec = {"day": "2026-12-20", "stores": {"107": {"as_of": "2026-12-20", "orders": [], "pos_orders": 9}}}
+    out = OP.stamp([pg], rec, "107", "Grand")
+    assert len(out) == 1 and out[0].getbbox() != pg.getbbox() or out[0].tobytes() != pg.tobytes()
+    full = Image.new("RGB", (2480, 3508), "black")
+    assert len(OP.stamp([full], rec, "107", "Grand")) == 2          # no room: a short page, never lost
+    assert OP.stamp([pg], REC, "107", "Grand") == [pg]               # a real orders page: unchanged
+    assert OP._nm("MADHU . .") == "MADHU" and OP._nm("Sridhar .") == "Sridhar" and OP._nm("Asif . Sharif") == "Asif . Sharif"
