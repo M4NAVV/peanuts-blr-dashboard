@@ -392,7 +392,12 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
         out.append(([A4._stack([band(W, BAND["coming"], ctitle, "Pieces our stores are sending you."),
                                 _line(W, "Nothing today")], gap=8)], "Coming to you"))
     ref = st.get("refill") or []
-    if ref and is_monday_pack(asof):
+    # ★ 21 Dec 2026 (Merch): Monday is decided from the FILE's day (the run's own date), or the file's own
+    # "monday_order" flag when Merch writes one — never a store's stock date, which trails on Mondays (Sunday closes
+    # settle at 11:30), so the 21 Dec packs left the order page out for every store.
+    monday = rec.get("monday_order") if isinstance(rec.get("monday_order"), bool) else \
+        is_monday_pack(rec.get("day") or asof)
+    if ref and monday:
         n_ord = int(st.get("order_lines") or ORDER_LINES)  # ★ 18 Dec (Manav #35): Grand + Jayanagar trial 60 lines, others 20
         top, rest = ref[:n_ord], ref[n_ord:]
         rows = [{"design": r["design"], "colour": (str(r.get("colour") or "").split("-", 1)[-1].strip().title() or "–"),
