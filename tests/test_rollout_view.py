@@ -41,3 +41,19 @@ def test_cameras_dict():
     assert RV._cam({"recording": "none", "counting": "none"}) == "none"
     assert RV._cam({"recording": "door recording", "counting": "unknown"}) == "door recording · counting unknown"
     assert RV._cam("none") == "none" and RV._cam(None) == "none"
+
+
+def test_names_vfl_tab_and_notes():
+    """Chief 21 Dec: report names, repeats get the city; non-VFL says 'not in vfl tab'; notes capped, no phone digits."""
+    rec = {"as_of": "2026-12-21T09:00", "stores": [
+        {"store": 6, "name": "Cosmos Mall", "city": "SILIGURI", "region": "East & NE", "vfl": False,
+         "data": {"last_day": "2026-12-20", "state": "final", "vfl_tab_day": ""}, "pending": "call 9876543210 " + "x" * 300},
+        {"store": 25, "name": "Cosmos Mall", "city": "ROURKELA", "region": "East & NE", "vfl": False, "data": {}},
+        {"store": 56, "name": "City Centre", "region": "East & NE", "vfl": True, "data": {"last_day": "2026-12-20", "state": "final"}}]}
+    df, n, _ = RV.table(rec, {56: "City Centre SIL"})
+    st = list(df["Store"])
+    assert st == ["6 Cosmos Mall, Siliguri", "25 Cosmos Mall, Rourkela", "56 City Centre SIL"]
+    assert df.iloc[0]["Daily data"] == "20 Dec final · not in vfl tab"
+    assert df.iloc[2]["Daily data"] == "20 Dec final · vfl tab: not yet"
+    w = df.iloc[0]["Waiting for"]
+    assert len(w) <= RV.NOTE_MAX and not re.search(r"\d{10}", w)
