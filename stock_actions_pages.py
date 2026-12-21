@@ -38,13 +38,23 @@ def load(prefix="stock_tasks_"):
         from googleapiclient.discovery import build
         raw = os.environ.get("TAILORING_CREDS_JSON", "").strip()
         root = os.environ.get("ACCOUNTS_FOLDER", "").strip()
-        if not raw or not root:
-            return RuntimeError("no Drive access or folder set for the stock actions")
-        s = build("drive", "v3", credentials=service_account.Credentials.from_service_account_info(
-            json.loads(raw), scopes=["https://www.googleapis.com/auth/drive.readonly"]), cache_discovery=False)
+        scopes = ["https://www.googleapis.com/auth/drive.readonly"]
+        if raw:
+            cred = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=scopes)
+        else:
+            # ★ 21 Dec 2026 (#120): on the Space the key comes the way the Alterations tab gets it (st.secrets / the
+            # read-only key file) — the packs read Drive from GitHub Actions, the Space never had these env vars.
+            import tailoring as _T
+            key = _T.creds_path()
+            if not os.path.exists(key):
+                return RuntimeError("no Drive access set for the stock actions")
+            cred = service_account.Credentials.from_service_account_file(key, scopes=scopes)
+        s = build("drive", "v3", credentials=cred, cache_discovery=False)
         kw = dict(supportsAllDrives=True, includeItemsFromAllDrives=True)
-        f = s.files().list(q=f"'{root}' in parents and name='Data platform checks' and trashed=false", fields="files(id)",
-                           **kw).execute()["files"]
+        inside = f"'{root}' in parents and " if root else ""      # no folder set: the one folder of that name it can see
+        f = s.files().list(q=f"{inside}name='Data platform checks' and mimeType='application/vnd.google-apps.folder' "
+                             "and trashed=false", fields="files(id)", **kw,
+                           **({} if root else {"corpora": "allDrives"})).execute()["files"]
         if not f:
             return RuntimeError("the 'Data platform checks' folder was not found")
         g = s.files().list(q=f"'{f[0]['id']}' in parents and name contains '{prefix}' and trashed=false",
