@@ -3381,25 +3381,30 @@ if nav == "🖥️ Stores":
     # all that. widen the scope of the stores tab"): the rollout view — one row per store, plain words, no customer data.
     st.markdown("---")
     st.subheader("Rollout · who is on what")
-    import rollout_view as RV
+    import rollout_view as ROLL
     try:
-        _rv, _rn, _ras = RV.table(RV.load())
+        try:                                     # the names the morning reports use (store master)
+            _sm = L.load_store_master()
+            _rnames = dict(zip(_sm["code"].astype(str), _sm["tableau_name"].astype(str)))
+        except Exception:
+            _rnames = {}
+        _rv, _rn, _ras = ROLL.table(ROLL.load(), _rnames)
     except Exception as _e:                      # a view that cannot run says why on the page
-        _rv, _rn, _ras = RV.pd.DataFrame(), {}, f"rollout view not drawn: {type(_e).__name__}: {_e}"
+        _rv, _rn, _ras = ROLL.pd.DataFrame(), {}, f"rollout view not drawn: {type(_e).__name__}: {_e}"
     if _rv.empty:
         st.warning("**Rollout view could not be read.** " + _ras)
     else:
         st.caption(f"From the data platform's rollout file, {_ras}. Store PC = version · pilot or stable · last seen. "
                    "Alterations counter: Off / Practice (test bills) / Live. Waiting for = what each store needs next.")
         r1, r2, r3, r4, r5 = st.columns(5)
-        r1.metric("On the pilot", f"{_rn['pilot']} of {_rn['stores']}")
+        r1.metric("On the pilot", f"{_rn['pilot']} of {_rn['stores']} stores")
         r2.metric("Counter practising", f"{_rn['alt_practice']}")
         r3.metric("Counter live", f"{_rn['alt_live']}")
         r4.metric("Customer orders on", f"{_rn['orders_on']}")
         r5.metric("PC needs a look", f"{_rn['needs']}")
         for _reg, _g in _rv.groupby("_region", sort=True):
             st.markdown(f"**{_reg or 'Other'}**")
-            st.dataframe(_g[RV.COLS], use_container_width=True, hide_index=True, height=min(38 * (len(_g) + 1), 900))
+            st.dataframe(_g[ROLL.COLS], use_container_width=True, hide_index=True, height=min(38 * (len(_g) + 1), 900))
 
 if nav == "✂️ Alterations":
     import tailoring as TLR

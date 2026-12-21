@@ -57,3 +57,22 @@ def test_names_vfl_tab_and_notes():
     assert df.iloc[2]["Daily data"] == "20 Dec final · vfl tab: not yet"
     w = df.iloc[0]["Waiting for"]
     assert len(w) <= RV.NOTE_MAX and not re.search(r"\d{10}", w)
+
+
+def test_pending_from_ops_file_shows_who_and_when_and_stays_safe():
+    import rollout_view as RV
+    got = RV._note({"note": "Manav to give the last paper bill 9876543210", "by": "Manav", "at": "2026-12-21 09:18"})
+    assert "Manav" in got and "21 Dec 09:18" in got and "9876543210" not in got and len(got) <= RV.NOTE_MAX
+    assert RV._note(None) == "—" and RV._note({"note": "", "by": "Ops"}) == "—"
+
+
+def test_morning_report_names_split_the_repeats():
+    import json, os, rollout_view as RV
+    p = os.path.expanduser("~/peanuts-team/agents/ops/rollout_2026-12-21_sample.json")
+    if not os.path.exists(p):
+        import pytest; pytest.skip("Ops' sample not on this machine")
+    df, n, _ = RV.table(json.load(open(p)), {"56": "City Centre SIL", "58": "Siliguri", "89": "City Centre GHY",
+                                             "10005": "Siliguri 2"})
+    names = [s.split(" ", 1)[1] for s in df["Store"]]
+    vfl = [s for s in df["Store"] if s.split(" ")[0] in ("56", "58", "89", "10005")]
+    assert len(set(vfl)) == 4 and "Siliguri 2" in " ".join(vfl)

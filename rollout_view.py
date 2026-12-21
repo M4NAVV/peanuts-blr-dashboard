@@ -92,6 +92,9 @@ def _note(t):
     """'Waiting for' notes are typed by the Chief; the link is public, so: no 10-digit runs (a phone), at most
     NOTE_MAX characters. Money / customer / staff names are kept out by the Chief (rule in the tests)."""
     import re
+    if isinstance(t, dict):                      # Ops' file: {"note", "by", "at"} — show who and when after the note
+        who = " · ".join(x for x in (str(t.get("by") or "").strip(), _seen(t["at"]) if t.get("at") else "") if x)
+        t = f"{str(t.get('note') or '').strip()}" + (f" ({who})" if who and t.get("note") else "")
     t = re.sub(r"\d{10,}", "[number removed]", str(t or "").strip())
     return (t[:NOTE_MAX - 1].rstrip() + "…") if len(t) > NOTE_MAX else (t or "—")
 
