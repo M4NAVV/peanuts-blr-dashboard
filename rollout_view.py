@@ -21,7 +21,10 @@ COLS = ["Store", "Store PC", "Health", "Alterations counter", "Customer orders",
 
 def load():
     """The newest rollout_<day>.json, or an Exception saying why (the page says so)."""
-    return SAP.load("rollout_")
+    got = SAP.load("rollout_")
+    if isinstance(got, Exception):                # the shared loader speaks of "stock actions": say "rollout" here
+        return RuntimeError(str(got).replace("stock actions file", "rollout file").replace("the stock actions", "the rollout view"))
+    return got
 
 
 def _day(s):

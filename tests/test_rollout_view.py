@@ -89,3 +89,9 @@ def test_wizapp_store_says_files_arrive_not_loaded():
     df, _, _ = RV.table({"as_of": "2026-12-21T09:40", "stores": [{"store": 9, "name": "Cobb Cosmos Mall", "vfl": False,
                          "agent": {"pos": "wizapp"}, "data": {"last_day": ""}}]})
     assert df["Daily data"].iloc[0].startswith("WizApp POS")
+
+
+def test_missing_file_says_rollout_not_stock(monkeypatch):
+    import rollout_view as RV, stock_actions_pages as SAP
+    monkeypatch.setattr(SAP, "load", lambda prefix="": RuntimeError("no stock actions file yet"))
+    assert str(RV.load()) == "no rollout file yet"
