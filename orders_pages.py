@@ -3,7 +3,15 @@
 The orders come from the store's POS (customer orders, PSO/…), read by the store agent; each order's state and flags are
 worked out ONCE, by the agent / data platform (Ops), and the counter's Orders tab shows the same states. The nightly job
 writes orders_<day>.json to Drive "Data platform checks" — NO customer mobiles in it; this module only reads that file
-and draws the store's page. Name + order no only (Manav: no mobiles anywhere in reports or WhatsApp).
+and draws the store's page.
+★ 21 Dec 2026 (Manav 08:52, decision #106: "its better if u can display the phone number also here, so they can call
+easily"): THIS manager-pack page shows the customer's FULL mobile (`mobile`) on every list staff call from. The one
+exception to the no-mobiles rule — the directors' VFL 15 card (director_card / director_lines) never shows one.
+★ 21 Dec 2026 (Manav on the delivered Jayanagar page): long ITEM text ran over SOLD BY / DAYS HERE. Items are now one
+line per design ("IWD0817312/301 Light Grey-White: M, XL, XXL") and every text cell wraps inside its own column; the
+row grows, nothing overlaps (_wrap_table). A table too long for the page carries on onto the next with its heading.
+★ 21 Dec 2026 (Merch/Ops): flag `part_arrived` (`lines_in` of `lines_open`) — some pieces in, not all: the order stays
+`waiting`, is NOT a call, and is listed as "Part arrived — don't call yet (2 of 3 in)".
 
 States (Chief 20 Dec, one rule for the counter and the pack):
   arrived  RED    the piece is in the store, nobody has reached the customer yet → call today
@@ -23,7 +31,7 @@ import pandas as pd
 import stock_actions_pages as SAP
 
 BAND = {"arrived": (246, 196, 190), "coming": (255, 226, 130), "holding": (200, 234, 196), "waiting": (222, 218, 210),
-        "flags": (250, 214, 190), "yday": (198, 222, 244), "mtd": (226, 214, 240)}
+        "flags": (250, 214, 190), "part": (236, 226, 200), "yday": (198, 222, 244), "mtd": (226, 214, 240)}
 FLAG = {"no_salesperson": "no salesperson", "no_due_date": "no due date", "past_due": "past due date",
         "missed_date": "missed the date", "held_7": "held 7+ days", "held_30": "held 30+ days",
         "no_receipt_after_order": "check it is the customer's piece"}
@@ -47,9 +55,162 @@ def _who(o):
     return (o.get("salesperson") or "").strip() or "—"
 
 
-def _tbl(rows, spec, W, font_px):
+def _mob(o):
+    """The customer's full mobile for staff to call (#106, this page only), grouped 5-5 so it is read without slips."""
+    import re
+    d = re.sub(r"\D", "", str(o.get("mobile") or ""))
+    if len(d) == 12 and d.startswith("91"):
+        d = d[2:]
+    if len(d) == 10:
+        return f"{d[:5]} {d[5:]}"
+    return f"+{d}" if d else "—"
+
+
+def _items(o):
+    """POS item text → one line per design, its sizes together: 'CODE-Colour  M; CODE-Colour XL x2' →
+    'CODE Colour: M, XL ×2'. Unparsed text is kept as it came."""
+    import re
+    raw = str(o.get("item") or "").strip()
+    if not raw:
+        return "—"
+    groups, order = {}, []
+    for part in [p.strip() for p in raw.split(";") if p.strip()]:
+        q = re.search(r"\s+x(\d+)$", part)
+        if q:
+            part = part[:q.start()]
+        m = re.match(r"^(.*\S)\s+(\S+)$", part)
+        m = (m.group(1), m.group(2), q.group(1) if q else None) if m else None
+        if not m or not re.match(r"^(?:[0-9]{1,3}|X{0,3}S|X{0,4}L|M|F|FS|FREE)$", m[1]):
+            key, size = part + (f" ×{q.group(1)}" if q else ""), ""
+        else:
+            key, size = m[0], m[1] + (f" ×{m[2]}" if m[2] else "")
+        key = re.sub(r"\s+", " ", key)
+        key = re.sub(r"^([A-Z0-9/]+)-", r"\1 ", key)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        if size:
+            groups[key].append(size)
+    return "\n".join(f"{k}: {', '.join(groups[k])}" if groups[k] else k for k in order)
+
+
+def _part(o):
+    """'2 of 3 in' for a part-arrived order, '' otherwise."""
+    if "part_arrived" not in (o.get("flags") or []):
+        return ""
+    i, n = o.get("lines_in"), o.get("lines_open")
+    return f"{int(i)} of {int(n)} in" if i is not None and n else "some pieces in"
+
+
+WRAP = {"ITEM": 3.0, "CUSTOMER": 1.3, "SOLD BY": 1.2, "WHAT": 2.0, "WHO": 2.0, "MISSING": 1.5, "PAID": 1.0}
+
+
+def _lines(text, font, width, d):
+    """Greedy word wrap of `text` (its own newlines kept) to `width` px; a word longer than the column is cut by
+    characters, so nothing ever runs into the next cell."""
+    out = []
+    for para in str(text).split("\n"):
+        cur = ""
+        for w in para.split(" "):
+            t = (cur + " " + w).strip() if cur else w
+            if d.textlength(t, font=font) <= width:
+                cur = t
+                continue
+            if cur:
+                out.append(cur)
+            cur = ""
+            while d.textlength(w, font=font) > width and len(w) > 1:
+                k = len(w)
+                while k > 1 and d.textlength(w[:k], font=font) > width:
+                    k -= 1
+                out.append(w[:k])
+                w = w[k:]
+            cur = w
+        out.append(cur)
+    return out or [""]
+
+
+def _wrap_table(rows, spec, W, font_px):
+    """The house table (festive_admin look: pale-blue header, zebra rows, grey rules, figures right) with text cells
+    that WRAP inside their column and rows that grow to fit — report law 6, nothing cut, nothing overlapping.
+    Fixed columns (order no, mobile, days, dates, figures) take their natural width; the wrap columns share the rest."""
+    from PIL import Image, ImageDraw
     import festive_admin as FADM
-    return FADM.table_image(rows, spec, W, font_px=font_px, spread_numbers=True)
+    import portfolio_pdf as PP
+    reg, bold = PP._ft(font_px)
+    _, hbold = PP._ft(max(int(font_px * 0.86), 12))
+    px, py = PP._px(10), PP._px(7)
+    lh = FADM._hh(reg)
+    d = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    txt = [[(f"{int(r.get(c)):,}" if k == "int" and r.get(c) is not None else str(r.get(c) if r.get(c) is not None else ""))
+            for c, k, _ in spec] for r in rows]
+    nat = [int(max([d.textlength(ln, font=reg) for t in txt for ln in t[j].split("\n")] +
+                   [d.textlength(h, font=hbold) for h in spec[j][2].split("\n")])) + 2 * px for j in range(len(spec))]
+    wrap = [j for j, (c, k, _) in enumerate(spec) if c in WRAP]
+    widths = list(nat)
+    if wrap:
+        fixed = sum(nat[j] for j in range(len(spec)) if j not in wrap)
+        room = max(W - fixed, 200 * len(wrap))
+        if sum(nat[j] for j in wrap) <= room:            # everything fits: hand the slack to the wrap columns
+            extra = room - sum(nat[j] for j in wrap)
+            for j in wrap:
+                widths[j] = nat[j] + extra // len(wrap)
+        else:                                            # share the room by weight; a column never gets more than it needs
+            left, todo = room, list(wrap)
+            while todo:
+                wt = sum(WRAP[spec[j][0]] for j in todo)
+                give = {j: int(left * WRAP[spec[j][0]] / wt) for j in todo}
+                done = [j for j in todo if nat[j] <= give[j]]
+                if not done:
+                    for j in todo:
+                        widths[j] = give[j]
+                    break
+                for j in done:
+                    widths[j] = nat[j]
+                    left -= nat[j]
+                    todo.remove(j)
+        widths[wrap[-1]] += W - sum(widths) if sum(widths) < W else 0
+    cells = [[_lines(t[j], reg, widths[j] - 2 * px, d) if j in wrap else t[j].split("\n") for j in range(len(spec))]
+             for t in txt]
+    hlines = max(len(h.split("\n")) for _, _, h in spec)
+    head_h = FADM._hh(hbold) * max(hlines, 1) + 2 * py
+    heights = [max(len(c) for c in row) * lh + 2 * py for row in cells]
+    Wt = sum(widths)
+    img = Image.new("RGB", (Wt, head_h + sum(heights)), "white")
+    g = ImageDraw.Draw(img)
+    g.rectangle([0, 0, Wt, head_h], fill=PP.HDR_BG)
+    x = 0
+    for j, (c, k, h) in enumerate(spec):
+        hl = h.split("\n")
+        y = head_h - py - len(hl) * FADM._hh(hbold)
+        for ln in hl:
+            if k == "text":
+                FADM._text(g, (x + px, y), ln, hbold, PP.INK)
+            else:
+                FADM._text(g, (0, y), ln, hbold, PP.INK, right=x + widths[j] - px)
+            y += FADM._hh(hbold)
+        x += widths[j]
+    y = head_h
+    for i, row in enumerate(cells):
+        if i % 2 == 1:
+            g.rectangle([0, y, Wt, y + heights[i]], fill=(248, 250, 251))
+        x = 0
+        for j, (c, k, _) in enumerate(spec):
+            for n, ln in enumerate(row[j]):
+                yy = y + py + n * lh
+                if k == "text":
+                    FADM._text(g, (x + px, yy), ln, reg, PP.INK)
+                else:
+                    FADM._text(g, (0, yy), ln, reg, PP.INK, right=x + widths[j] - px)
+            x += widths[j]
+        g.line([(0, y), (Wt, y)], fill=FADM.RULE, width=1)
+        y += heights[i]
+    g.rectangle([0, 0, Wt - 1, head_h + sum(heights) - 1], outline=PP.GRID)
+    return img
+
+
+def _tbl(rows, spec, W, font_px):
+    return _wrap_table(rows, spec, W, font_px)
 
 
 def _checking(st):
@@ -69,19 +230,19 @@ def sections(st, asof):
     out.append(("arrived", f"Call today — arrived, customer not told · {len(a)}",
                 "The piece is in the store. Call the customer and log the call on the counter's Orders tab." if a else
                 "Nothing waiting for a call.",
-                [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("ITEM", "text", "ITEM"),
-                 ("SOLD BY", "text", "SOLD BY"), ("DAYS", "int", "DAYS HERE")],
-                [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "ITEM": (o.get("item") or "") +
-                  (" · check it is theirs" if "no_receipt_after_order" in (o.get("flags") or []) else ""),
+                [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
+                 ("SOLD BY", "text", "SOLD BY"), ("DAYS", "int", "DAYS\nHERE")],
+                [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o) +
+                  ("\n· check it is theirs" if "no_receipt_after_order" in (o.get("flags") or []) else ""),
                   "SOLD BY": _who(o), "DAYS": int(o.get("days_held") or 0)} for o in a]))
     c = sorted(by["coming"], key=lambda o: ("missed_date" not in (o.get("flags") or []), o.get("coming_on") or ""))
     if c:
         miss = sum("missed_date" in (o.get("flags") or []) for o in c)
         out.append(("coming", f"Coming in — told, nothing paid · {len(c)}",
                     (f"{miss} missed the day they gave: call again." if miss else "Keep the piece ready for the day they gave."),
-                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("ITEM", "text", "ITEM"),
+                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                      ("SOLD BY", "text", "SOLD BY"), ("COMING", "text", "COMING ON")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "ITEM": o.get("item") or "",
+                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o),
                       "SOLD BY": _who(o), "COMING": _d(o.get("coming_on")) +
                       (" · MISSED" if "missed_date" in (o.get("flags") or []) else "")} for o in c]))
     h = sorted(by["holding"], key=late)
@@ -89,23 +250,32 @@ def sections(st, asof):
         n7 = sum("held_7" in (o.get("flags") or []) or "held_30" in (o.get("flags") or []) for o in h)
         out.append(("holding", f"Paid & held, not collected · {len(h)}",
                     (f"{n7} held 7 days or more: call the customer to collect." if n7 else "Paid and waiting for the customer."),
-                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("ITEM", "text", "ITEM"),
+                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                      ("SOLD BY", "text", "SOLD BY"), ("PAID", "text", "PAID"), ("HELD", "text", "HELD"),
                      ("COMING", "text", "COMING ON")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "ITEM": o.get("item") or "",
+                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o),
                       "SOLD BY": _who(o), "PAID": "in full" if o.get("paid") == "full" else f"advance {inr(o.get('deposit'))}",
                       "HELD": f"{int(o.get('days_held') or 0)} days" + (" · 30+" if "held_30" in (o.get("flags") or [])
                                                                         else " · 7+" if "held_7" in (o.get("flags") or []) else ""),
                       "COMING": (_d(o.get("coming_on")) + (" · MISSED" if "missed_date" in (o.get("flags") or []) else ""))
                       if o.get("coming_on") else "—"}
                      for o in h]))
-    w = sorted([o for o in by["waiting"] if "past_due" in (o.get("flags") or [])], key=lambda o: o.get("due_date") or "")
+    pa = sorted([o for o in by["waiting"] if "part_arrived" in (o.get("flags") or [])], key=lambda o: o.get("due_date") or "")
+    if pa:
+        out.append(("part", f"Part arrived — don't call yet · {len(pa)}",
+                    "Some pieces are in, not all. Keep them aside; call only when the whole order is in.",
+                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("ITEM", "text", "ITEM"),
+                     ("IN", "text", "PIECES IN"), ("SOLD BY", "text", "SOLD BY"), ("DUE", "text", "DUE")],
+                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "ITEM": _items(o), "IN": _part(o),
+                      "SOLD BY": _who(o), "DUE": _d(o.get("due_date"))} for o in pa]))
+    w = sorted([o for o in by["waiting"] if "past_due" in (o.get("flags") or []) and "part_arrived" not in (o.get("flags") or [])],
+               key=lambda o: o.get("due_date") or "")
     if w:
         out.append(("waiting", f"Waiting for stock, past the due date · {len(w)}",
                     "Not in the store yet and the promised day has gone: chase the piece, tell the customer.",
-                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("ITEM", "text", "ITEM"),
+                    [("ORDER", "text", "ORDER"), ("CUSTOMER", "text", "CUSTOMER"), ("MOBILE", "text", "MOBILE"), ("ITEM", "text", "ITEM"),
                      ("SOLD BY", "text", "SOLD BY"), ("DUE", "text", "DUE")],
-                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "ITEM": o.get("item") or "",
+                    [{"ORDER": o["order_no"], "CUSTOMER": o.get("customer_name") or "—", "MOBILE": _mob(o), "ITEM": _items(o),
                       "SOLD BY": _who(o), "DUE": _d(o.get("due_date"))} for o in w]))
     f = [o for o in orders if {"no_salesperson", "no_due_date"} & set(o.get("flags") or [])]
     if f:
@@ -120,7 +290,7 @@ def sections(st, asof):
           for k, lab in (("new", "New orders taken"), ("collected", "Collected by the customer"),
                          ("not_interested", "Not interested (piece back on the floor)"))]
     out.append(("yday", f"Yesterday, {pd.Timestamp(asof):%a %d %b}", "",
-                [("WHAT", "text", ""), ("N", "int", "ORDERS"), ("RS", "text", "VALUE")], yr))
+                [("WHAT", "text", ""), ("N", "int", "ORDERS"), ("RS", "rtext", "VALUE")], yr))
     m = st.get("mtd") or []
     if m:
         rows = []
@@ -162,7 +332,9 @@ def pages(rec, code, store, font_px: int = 30):
     od = st.get("orders") or []
     cnt = {k: sum(o.get("state") == k for o in od) for k in ("arrived", "coming", "holding", "waiting")}
     sub = (f"from the POS, {asof:%d %b} close · open {len(od)}: call today {cnt['arrived']} · coming {cnt['coming']} · "
-           f"paid & held {cnt['holding']} · waiting for stock {cnt['waiting']}")
+           f"paid & held {cnt['holding']} · waiting for stock {cnt['waiting']}"
+           + (f" (part arrived {sum('part_arrived' in (o.get('flags') or []) for o in od)})"
+              if any('part_arrived' in (o.get('flags') or []) for o in od) else ""))
     chk = _checking(st)
     if chk:
         sub = (f"from the POS, {asof:%d %b} close · POS read {chk} orders ({int(st.get('pos_lines') or 0)} lines) — "
@@ -170,11 +342,22 @@ def pages(rec, code, store, font_px: int = 30):
         return [page(1, 1, [A4._caption(W, "Customer orders", f"POS read {chk} orders — status being checked by head "
                                         "office. Until then, check open orders on the POS before telling a customer.")], sub)]
     blocks = []
-    for key, title, line, spec, rows in sections(st, asof):
-        head = SAP.band(W, BAND[key], title, line)
-        blocks.append(A4._stack([head, _tbl(rows, spec, W, font_px)], gap=10) if rows else head)
-    # flow onto as many pages as it takes; a block never splits from its heading; a long table splits by rows
     room = A4.PAGE_H - 2 * M - 200
+
+    def fit(key, title, line, spec, rows, cont=False):
+        """band + table; a table taller than a page splits by rows, its heading repeated '(continued)'."""
+        head = SAP.band(W, BAND[key], title + (" (continued)" if cont else ""), "" if cont else line)
+        if not rows:
+            return [head]
+        b = A4._stack([head, _tbl(rows, spec, W, font_px)], gap=10)
+        if b.height <= room or len(rows) == 1:
+            return [b]
+        k = len(rows) // 2
+        return fit(key, title, line, spec, rows[:k], cont) + fit(key, title, line, spec, rows[k:], True)
+
+    for key, title, line, spec, rows in sections(st, asof):
+        blocks += fit(key, title, line, spec, rows)
+    # flow onto as many pages as it takes; a block never splits from its heading; a long table splits by rows
     pages_, cur, used = [], [], 0
     for b in blocks:
         if used and used + b.height > room:
