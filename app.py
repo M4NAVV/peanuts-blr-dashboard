@@ -3397,7 +3397,7 @@ if nav == "🖥️ Stores":
         st.caption(f"From the data platform's rollout file, {_ras}. Store PC = version · pilot or stable · last seen. "
                    "Alterations counter: Off / Practice (test bills) / Live. Waiting for = what each store needs next.")
         r1, r2, r3, r4, r5 = st.columns(5)
-        r1.metric("On the pilot", f"{_rn['pilot']} of {_rn['stores']} stores")
+        r1.metric("On the pilot (of all stores)", f"{_rn['pilot']} of {_rn['stores']}")
         r2.metric("Counter practising", f"{_rn['alt_practice']}")
         r3.metric("Counter live", f"{_rn['alt_live']}")
         r4.metric("Customer orders on", f"{_rn['orders_on']}")
