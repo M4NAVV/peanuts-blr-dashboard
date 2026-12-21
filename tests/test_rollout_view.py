@@ -76,3 +76,8 @@ def test_morning_report_names_split_the_repeats():
     names = [s.split(" ", 1)[1] for s in df["Store"]]
     vfl = [s for s in df["Store"] if s.split(" ")[0] in ("56", "58", "89", "10005")]
     assert len(set(vfl)) == 4 and "Siliguri 2" in " ".join(vfl)
+
+
+def test_no_days_loaded_says_so():
+    import rollout_view as RV
+    assert RV._data({"last_day": ""}, False) == "no days loaded yet · not in vfl tab"

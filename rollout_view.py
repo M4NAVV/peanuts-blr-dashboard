@@ -73,8 +73,8 @@ def _cam(c):
 
 def _data(d, vfl=True):
     d = d or {}
-    if not d.get("last_day"):
-        return "—"
+    if not d.get("last_day"):                # 21 Dec: say it, never a bare dash (9 Cobb: a PC, but no day loaded yet)
+        return "no days loaded yet" + (" · not in vfl tab" if vfl is False else "")
     out = f"{_day(d['last_day'])} {d.get('state') or ''}".strip()
     if d.get("vfl_tab_day"):
         out += f" · vfl tab {_day(d['vfl_tab_day'])}"
