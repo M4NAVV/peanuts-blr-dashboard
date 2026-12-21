@@ -1,0 +1,43 @@
+"""Stores · rollout view (Manav 21 Dec 2026): plain rows from rollout_<day>.json; no customer data; a bad file says why."""
+import re
+
+import rollout_view as RV
+
+REC = {"as_of": "2026-12-21T09:13:00+05:30", "stores": [
+    {"store": 107, "name": "Grand Kamraj Road", "region": "South",
+     "agent": {"version": "0.6.14", "channel": "pilot", "pc_last_seen": "2026-12-21 10:02", "health": "ok"},
+     "alterations": {"state": "Practice (TEST)", "since": "2026-12-20", "last_bill": "TEST-PRGK/26-27/0001",
+                     "refund_series": "credit notes on", "print_setting": "per PC"},
+     "orders": {"state": "On", "open": 71, "last_read": "2026-12-20"}, "data": {"last_day": "2026-12-20", "state": "provisional",
+                                                                         "vfl_tab_day": "2026-12-20"},
+     "cameras": "none", "pending": "Manav's go-live word + the last paper bill no."},
+    {"store": 92, "name": "Malda", "region": "East & NE", "agent": {"version": "0.5.8", "channel": "stable",
+     "pc_last_seen": "2026-12-20 21:57", "health": "error", "health_reason": "no close file"},
+     "alterations": {"state": "Off"}, "orders": {"state": "Off"}, "data": {"last_day": "2026-12-20", "state": "Rs 0 day"}}]}
+
+
+def test_rows_and_counts():
+    df, n, asof = RV.table(REC)
+    assert list(df.columns[:8]) == RV.COLS and len(df) == 2
+    g = df[df["Store"] == "107 Grand Kamraj Road"].iloc[0]
+    assert g["Store PC"] == "0.6.14 · pilot · seen 21 Dec 10:02"
+    assert g["Alterations counter"].startswith("Practice (TEST) since 20 Dec · last bill TEST-PRGK/26-27/0001")
+    assert g["Customer orders"] == "On · 71 open · read 20 Dec"
+    assert g["Daily data"] == "20 Dec provisional · vfl tab 20 Dec"
+    m = df[df["Store"] == "92 Malda"].iloc[0]
+    assert m["Health"] == "error: no close file" and m["Waiting for"] == "—"
+    assert n == {"stores": 2, "pilot": 1, "alt_practice": 1, "alt_live": 0, "orders_on": 1, "cameras": 0, "needs": 1}
+    assert asof == "as of 21 Dec 09:13"
+
+
+def test_no_customer_data_and_bad_file():
+    df, _, _ = RV.table(REC)
+    assert not re.search(r"\d{10}", df.to_string())
+    df, n, why = RV.table(RuntimeError("no rollout file yet"))
+    assert df.empty and "no rollout file yet" in why
+
+
+def test_cameras_dict():
+    assert RV._cam({"recording": "none", "counting": "none"}) == "none"
+    assert RV._cam({"recording": "door recording", "counting": "unknown"}) == "door recording · counting unknown"
+    assert RV._cam("none") == "none" and RV._cam(None) == "none"
