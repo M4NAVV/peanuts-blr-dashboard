@@ -63,7 +63,7 @@ def _mob(o):
         d = d[2:]
     if len(d) == 10:
         return f"{d[:5]} {d[5:]}"
-    return f"+{d}" if d else "—"
+    return f"+{d}" if d else ""            # Ops drops POS placeholders (1111111111…) → a blank cell
 
 
 def _items(o):
@@ -213,11 +213,24 @@ def _tbl(rows, spec, W, font_px):
     return _wrap_table(rows, spec, W, font_px)
 
 
-def _checking(st):
-    """★ 20 Dec 2026 (Grand's counter list came up blank): N when the POS read N orders but none came out open — never
-    shown as 'no open orders' (Ops checks the status); None otherwise."""
+PILOT = {"107", "112"}   # stores whose PC sends customer orders (0.6.13+); a missing file is "being checked" for them
+
+
+def _status(st):
+    """★ 21 Dec 2026 (Chief, folding #102 into the one orders change) — what to say when a store has no open order:
+    ("none", N)   the POS read N orders and none is open      → "POS read N orders, none open"
+    ("checking",) nothing read (0 orders, no count)           → "status being checked", never "0 open"
+    None          open orders: the normal page."""
+    if st.get("orders"):
+        return None
     po = int(st.get("pos_orders") or 0)
-    return po if po and not (st.get("orders") or []) else None
+    return ("none", po) if po else ("checking",)
+
+
+def _say(st, name):
+    s = _status(st)
+    return None if s is None else (f"{name}: POS read {s[1]} orders, none open" if s[0] == "none"
+                                   else f"{name}: status being checked")
 
 
 def sections(st, asof):
@@ -323,8 +336,12 @@ def pages(rec, code, store, font_px: int = 30):
             y += b.height + 30
         return pg
 
-    if isinstance(rec, Exception):
-        return [page(1, 1, [A4._caption(W, "Customer orders", f"could not be read today ({type(rec).__name__})")], "")]
+    if isinstance(rec, Exception) or (rec and str(code) in PILOT and str(code) not in (rec.get("stores") or {})):
+        if str(code) not in PILOT or "file yet" in str(rec):
+            return []
+        return [page(1, 1, [A4._caption(W, "Customer orders", "status being checked — today's orders list did not "
+                                        "arrive. Until then, check open orders on the POS before telling a customer.")],
+                     "status being checked")]
     st = ((rec or {}).get("stores") or {}).get(str(code))
     if st is None:
         return []
@@ -335,12 +352,15 @@ def pages(rec, code, store, font_px: int = 30):
            f"paid & held {cnt['holding']} · waiting for stock {cnt['waiting']}"
            + (f" (part arrived {sum('part_arrived' in (o.get('flags') or []) for o in od)})"
               if any('part_arrived' in (o.get('flags') or []) for o in od) else ""))
-    chk = _checking(st)
-    if chk:
-        sub = (f"from the POS, {asof:%d %b} close · POS read {chk} orders ({int(st.get('pos_lines') or 0)} lines) — "
-               "status being checked")
-        return [page(1, 1, [A4._caption(W, "Customer orders", f"POS read {chk} orders — status being checked by head "
-                                        "office. Until then, check open orders on the POS before telling a customer.")], sub)]
+    stt = _status(st)
+    if stt and stt[0] == "none":
+        sub = f"from the POS, {asof:%d %b} close · POS read {stt[1]} orders, none open"
+        return [page(1, 1, [A4._caption(W, "Customer orders", f"POS read {stt[1]} orders, none open — nothing to call "
+                                        "or chase today.")], sub)]
+    if stt:
+        sub = f"from the POS, {asof:%d %b} close · status being checked"
+        return [page(1, 1, [A4._caption(W, "Customer orders", "status being checked — the POS sent no orders list. "
+                                        "Until then, check open orders on the POS before telling a customer.")], sub)]
     blocks = []
     room = A4.PAGE_H - 2 * M - 200
 
@@ -374,13 +394,13 @@ def director_lines(rec, names=None):
     """Directors' short set: one line per store with orders — open, collected ₹ and lost ₹ (yesterday), no names."""
     names = names or {}
     if isinstance(rec, Exception) or not rec:
-        return ["Customer orders: could not be read today."]
+        return ["Customer orders: status being checked."]
     out = []
     for code, st in sorted((rec.get("stores") or {}).items()):
         y = st.get("yesterday") or {}
         od = st.get("orders") or []
-        if _checking(st):
-            out.append(f"{names.get(code, code)}: POS read {_checking(st)} orders — status being checked")
+        if _say(st, names.get(code, code)):
+            out.append(_say(st, names.get(code, code)))
             continue
         out.append(f"{names.get(code, code)}: {len(od)} open ({sum(o.get('state') == 'arrived' for o in od)} to call) · "
                    f"collected {inr((y.get('collected') or [0, 0])[1])} · lost {inr((y.get('not_interested') or [0, 0])[1])}")
@@ -398,7 +418,7 @@ def director_card(rec, asof, names=None):
         return None
     if isinstance(rec, Exception):
         return HC.card("VFL 15 · Customer orders", "Customer orders at the counter", SR._when(asof), [],
-                       "", f"Could not be read today ({type(rec).__name__}).")
+                       "", "Status being checked — today's orders list did not arrive.")
     rows, tot, checking = [], collections.Counter(), []
     for code, st in sorted((rec.get("stores") or {}).items(), key=lambda kv: str(names.get(kv[0], kv[0]))):
         od, y = st.get("orders") or [], st.get("yesterday") or {}
@@ -406,9 +426,10 @@ def director_card(rec, asof, names=None):
         c = {"open": len(od), "arrived": f["arrived"], "coming": f["coming"], "holding": f["holding"], "waiting": f["waiting"],
              "col": float((y.get("collected") or [0, 0])[1]), "lost": float((y.get("not_interested") or [0, 0])[1])}
         tot.update(c)
-        chk = _checking(st)
+        stt = _status(st)
+        chk = stt is not None and stt[0] == "checking"
         if chk:
-            checking.append(f"{names.get(code, code)}: POS read {chk} orders — status being checked")
+            checking.append(_say(st, names.get(code, code)))
         rows.append({"kind": "store", "vals": [names.get(code, code), "checking" if chk else str(c["open"]), str(c["arrived"]), str(c["coming"]),
                                                 str(c["holding"]), str(c["waiting"]), inr(c["col"]), inr(c["lost"])],
                      "red": {2} if c["arrived"] else set()})

@@ -21,7 +21,7 @@ def test_sections_follow_the_states():
     assert mtd[-1] == {"WHO": "OVERALL", "T": 33, "C": 20, "R": "61%"}      # ratio from the totals
 
 
-def test_no_mobiles_anywhere():
+def test_no_mobiles_anywhere():          # the sample has no `mobile`: the manager page's MOBILE cell stays blank
     import re
     txt = json.dumps([s[4] for s in OP.sections(REC["stores"]["107"], "2026-12-20")])
     assert not re.search(r"(?<!\d)(\+?\d{10,15})(?!\d)", txt) and "mobile" not in txt
@@ -29,7 +29,8 @@ def test_no_mobiles_anywhere():
 
 def test_pages_and_failures():
     assert len(OP.pages(REC, 107, "Grand Kamraj Road")) == 1
-    assert OP.pages(REC, 112, "Jayanagar") == []                              # not on the pilot: no page
+    assert OP.pages(REC, 110, "M.G. Road") == []                              # not on the pilot: no page
+    assert len(OP.pages(REC, 112, "Jayanagar")) == 1                          # pilot store missing from the file: being checked
     assert len(OP.pages(RuntimeError("drive"), 107, "Grand Kamraj Road")) == 1  # says it could not be read
     empty = {"day": "2026-12-20", "stores": {"107": {"orders": [], "yesterday": {}, "mtd": []}}}
     keys = [s[0] for s in OP.sections(empty["stores"]["107"], "2026-12-20")]
@@ -43,20 +44,29 @@ def test_director_lines():
 def test_director_card():
     import datetime as dt
     assert OP.director_card(RuntimeError("no orders file yet"), dt.date(2026, 12, 20)) is None     # before the pilot
-    assert "Could not be read" in OP.director_card(RuntimeError("drive down"), dt.date(2026, 12, 20))
+    assert "Status being checked" in OP.director_card(RuntimeError("drive down"), dt.date(2026, 12, 20))
     html = OP.director_card(REC, dt.date(2026, 12, 20), {"107": "Grand"})
     assert "Grand" in html and "₹52,497" in html and "OVERALL" not in html                     # one store: no total row
 
 
-def test_pos_read_but_none_open_is_never_all_clear():
-    """20 Dec 2026 (Grand's blank list): pos_orders > 0 with no open order says 'status being checked', never 0 open."""
+def test_no_open_orders_wording():
+    """21 Dec 2026 (Chief, #102 folded in): POS read N, none open → 'POS read N orders, none open'; nothing read or no
+    file → 'status being checked'; never a bare '0 open'."""
+    import datetime as dt
     import orders_pages as OP
-    rec = {"day": "2026-12-20", "stores": {"107": {"as_of": "2026-12-20", "orders": [], "pos_orders": 33, "pos_lines": 41}}}
-    lines = OP.director_lines(rec, {"107": "Grand"})
-    assert lines == ["Grand: POS read 33 orders — status being checked"]
-    assert len(OP.pages(rec, "107", "Grand")) == 1
-    assert OP._checking({"orders": [], "pos_orders": 0}) is None
-    assert OP._checking({"orders": [{"state": "waiting"}], "pos_orders": 5}) is None
+    rec = {"day": "2026-12-20", "stores": {"107": {"as_of": "2026-12-20", "orders": [], "pos_orders": 33, "pos_lines": 41},
+                                           "112": {"as_of": "2026-12-20", "orders": [], "pos_orders": 0}}}
+    assert OP.director_lines(rec, {"107": "Grand", "112": "Jayanagar"}) == [
+        "Grand: POS read 33 orders, none open", "Jayanagar: status being checked"]
+    assert len(OP.pages(rec, "107", "Grand")) == 1 and len(OP.pages(rec, "112", "Jayanagar")) == 1
+    assert OP._status({"orders": [{"state": "waiting"}], "pos_orders": 5}) is None
+    html = OP.director_card(rec, dt.date(2026, 12, 20), {"107": "Grand", "112": "Jayanagar"})
+    assert "status being checked" in html and "none open" not in html.split("Grand")[0]
+    gone = RuntimeError("orders file not readable")
+    assert OP.director_lines(gone) == ["Customer orders: status being checked."]
+    assert len(OP.pages(gone, "107", "Grand")) == 1                  # a pilot store says so
+    assert OP.pages(gone, "110", "M.G. Road") == []                  # a store not on the pilot shows nothing
+    assert OP.pages(RuntimeError("no orders file yet"), "107", "Grand") == []      # before the pilot
 
 
 # ★ 21 Dec 2026 (Manav #106 + Chief): the full mobile is on the MANAGER pack's orders page only. These fail if a
