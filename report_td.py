@@ -1998,7 +1998,7 @@ def build_night_sms(pf_df, region=None, targets=None,
 TVA_COLS = [
     ("CITY", "l"), ("LOCATION", "l"), ("BRAND", "l"),
     ("MTD TARGET", "r"), ("MTD ACHIEVED", "r"), ("MTD ACHIEVED %", "r"),
-    ("MTD BALANCE", "r"), ("LY MTD", "r"), ("MTD GD %", "r"),
+    ("MTD BALANCE", "r"), ("LY MTD", "r"), ("MTD GD %", "r"), ("TTM/PROJECTED MTD", "r"),
     ("YTD TARGET", "r"), ("YTD ACHIEVED", "r"), ("YTD ACHIEVED %", "r"),
     ("YTD BALANCE", "r"), ("LY YTD", "r"), ("YTD GD %", "r"),
     ("YEAR TARGET", "r"), ("YEAR ACHIEVED %", "r"),
@@ -2013,6 +2013,15 @@ def _tva_gd(r, key):
     if ty is None or not ly:
         return ""
     return f"{(ty - ly) / ly * 100:+,.1f}"
+
+
+def _tva_proj_mtd(r, asof):
+    """TTM/PROJECTED MTD (Manav, 22 Dec 2026) — where the row's month lands at its current rate: the SAME call the
+    snapshot's MONTH TO DATE row makes (`tva_exec_rows`), so the G. TOTAL here and OVERALL there are one figure.
+    Days run from the later of the 1st and the row's own start (`from`); a total is projected from its own sum, not
+    added up from its stores' projections."""
+    start = max(asof.replace(day=1), pd.Timestamp(r["from"]))
+    return PROJ.project(r["mtd"], start, asof, None, PROJ.month_days(asof))
 
 
 def _tva_cols():
@@ -2454,7 +2463,7 @@ def render_target_vs_ach(sheet, region=None, by="city") -> "Image":
         return head + [
             _money(r["mtd_target"]), _money(r["mtd"]),
             pct(r["mtd"], r["mtd_target"]), _money(r["mtd_bal"]),
-            _money(r.get("mtd_ly")), _tva_gd(r, "mtd"),
+            _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(_tva_proj_mtd(r, asof)),
             _money(r["ytd_target"]), _money(r["ytd"]),
             pct(r["ytd"], r["ytd_target"]), _money(r["ytd_bal"]),
             _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
@@ -2534,6 +2543,7 @@ def render_target_vs_ach(sheet, region=None, by="city") -> "Image":
 TVA_PRIN_COLS = [
     ("PRINCIPAL", "l"), ("BRANDS", "l"), ("STORES", "r"),
     ("MTD TARGET", "r"), ("MTD ACHIEVED", "r"), ("MTD ACHIEVED %", "r"), ("LY MTD", "r"), ("MTD GD %", "r"),
+    ("TTM/PROJECTED MTD", "r"),
     ("YTD TARGET", "r"), ("YTD ACHIEVED", "r"), ("YTD ACHIEVED %", "r"), ("LY YTD", "r"), ("YTD GD %", "r"),
     ("YEAR TARGET", "r"), ("YEAR ACHIEVED %", "r"),
 ]
@@ -2555,7 +2565,7 @@ def render_tva_principal(sheet, fill_w=None) -> "Image":
     def line(r, label, brands, n):
         return [label, brands, f"{n:,}",
                 _money(r["mtd_target"]), _money(r["mtd"]), pct(r["mtd"], r["mtd_target"]),
-                _money(r.get("mtd_ly")), _tva_gd(r, "mtd"),
+                _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(_tva_proj_mtd(r, asof)),
                 _money(r["ytd_target"]), _money(r["ytd"]), pct(r["ytd"], r["ytd_target"]),
                 _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
                 _money(r["year_target"]), pct(r["ytd"], r["year_target"])]

@@ -54,3 +54,17 @@ def test_page_three_groups_stores_under_their_principal_with_a_total():
     assert ("subtotal", "VFL TOTAL") in kinds and ("subtotal", "SAB TOTAL") in kinds
     first_total = next(i for i, (k, _) in enumerate(kinds) if k == "subtotal")
     assert all(p == kinds[first_total][1].replace(" TOTAL", "") for k, p in kinds[:first_total])
+
+
+def test_projected_mtd_is_the_snapshots_rule():
+    """22 Dec 2026 (Manav): TTM/PROJECTED MTD sits between MTD GD % and YTD TARGET on all three tables, and follows
+    the snapshot's own MONTH TO DATE projection: MTD / days traded x days in the month."""
+    import pandas as pd
+    import report_td as R
+    for heads in ([h for h, _ in R._tva_cols()], [h for h, _ in R.TVA_PRIN_COLS]):
+        i = heads.index("TTM/PROJECTED MTD")
+        assert heads[i - 1] == "MTD GD %" and heads[i + 1] == "YTD TARGET"
+    asof = pd.Timestamp("2026-12-21")
+    f = lambda mtd, start: round(R._tva_proj_mtd({"mtd": mtd, "from": pd.Timestamp(start)}, asof))
+    assert f(94491467, "2026-04-01") == 139487404
+    assert f(456077, "2026-12-16") == 2356398          # opened mid-month: its own six days
