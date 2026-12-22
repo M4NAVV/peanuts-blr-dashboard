@@ -2017,13 +2017,14 @@ def _tva_gd(r, key):
 
 def _tva_proj_mtd(r, asof):
     """TTM/PROJECTED MTD (Manav, 22 Dec 2026) — where the row's month lands at its current rate: the SAME call the
-    snapshot's MONTH TO DATE row makes (`tva_exec_rows`), so the G. TOTAL here and OVERALL there are one figure.
-    Days run from the later of the 1st and the row's own start (`from`); a total is projected from its own sum, not
-    added up from its stores' projections."""
+    snapshot's MONTH TO DATE row makes (`tva_exec_rows`), store by store. Days run from the later of the 1st and the
+    store's own start (`from`). ★ A TOTAL IS THE SUM OF ITS STORE ROWS (Chief, 22 Dec): the column adds up on the page,
+    so in a month when a store opens G. TOTAL sits a little above the snapshot's OVERALL, which projects its own sum.
+    Whole rupees, so the printed rows add to the printed total exactly."""
     start = max(asof.replace(day=1), pd.Timestamp(r["from"]))
     # ★ OPENING MONTH (#134): a row that opened mid-month can only trade from its start to the month's end, so its
     # rate is scaled to those days (AECS, 16 Dec: 16, not 31). A row trading since the 1st keeps the whole month.
-    return PROJ.project(r["mtd"], start, asof, None, PROJ.month_days(asof) - (start.day - 1))
+    return float(round(PROJ.project(r["mtd"], start, asof, None, PROJ.month_days(asof) - (start.day - 1))))
 
 
 def _tva_cols():
@@ -2040,7 +2041,8 @@ _TVA_VALUES = ("mtd_target", "mtd", "mtd_bal", "ytd_target", "ytd", "ytd_bal",
                "year_target", "ttm",
                # ★ 12 Nov 2026 (Manav: "Add LY MTD and GD% | LY YTD GD%"): the like-to-like pairs behind each GD%.
                # A store with no comparable span carries None and drops out of every total's pair (LTL).
-               "mtd_ty_l2l", "mtd_ly", "ytd_ty_l2l", "ytd_ly")
+               "mtd_ty_l2l", "mtd_ly", "ytd_ty_l2l", "ytd_ly",
+               "mtd_proj")          # TTM/PROJECTED MTD: a total adds up its stores' own projections
 
 
 def _tva_ly(pf_df, asof, start_of, fy_start, vfl_df=None) -> dict:
@@ -2204,6 +2206,7 @@ def target_vs_ach(pf_df, asof=None, targets_df=None) -> dict:
     for r in rows:
         r["mtd_bal"] = (r["mtd_target"] - r["mtd"]) if r["mtd_target"] else None
         r["ytd_bal"] = (r["ytd_target"] - r["ytd"]) if r["ytd_target"] else None
+        r["mtd_proj"] = _tva_proj_mtd(r, asof)
     return {
         "closed_out": _gone,
         "rows": rows, "asof": asof, "months": months,
@@ -2465,7 +2468,7 @@ def render_target_vs_ach(sheet, region=None, by="city") -> "Image":
         return head + [
             _money(r["mtd_target"]), _money(r["mtd"]),
             pct(r["mtd"], r["mtd_target"]), _money(r["mtd_bal"]),
-            _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(_tva_proj_mtd(r, asof)),
+            _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(r.get("mtd_proj")),
             _money(r["ytd_target"]), _money(r["ytd"]),
             pct(r["ytd"], r["ytd_target"]), _money(r["ytd_bal"]),
             _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
@@ -2567,7 +2570,7 @@ def render_tva_principal(sheet, fill_w=None) -> "Image":
     def line(r, label, brands, n):
         return [label, brands, f"{n:,}",
                 _money(r["mtd_target"]), _money(r["mtd"]), pct(r["mtd"], r["mtd_target"]),
-                _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(_tva_proj_mtd(r, asof)),
+                _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(r.get("mtd_proj")),
                 _money(r["ytd_target"]), _money(r["ytd"]), pct(r["ytd"], r["ytd_target"]),
                 _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
                 _money(r["year_target"]), pct(r["ytd"], r["year_target"])]

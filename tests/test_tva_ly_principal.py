@@ -69,7 +69,12 @@ def test_projected_mtd_is_the_snapshots_rule():
     assert f(94491467, "2026-04-01") == 139487404
     # opened mid-month: its own six days, over the 16 it can trade in December
     assert f(456077, "2026-12-16") == 1216205
-    # a total holding older stores starts with the oldest, so it keeps the whole month
-    tot = R._tva_total([{"mtd": 100.0, "ytd": 0.0, "from": pd.Timestamp("2026-04-19")},
-                        {"mtd": 50.0, "ytd": 0.0, "from": pd.Timestamp("2026-12-16")}], "T")
-    assert round(R._tva_proj_mtd(tot, asof), 4) == round(150 / 21 * 31, 4)
+    # a total is the sum of its store rows, on every grouping
+    st = [{"mtd": 100.0, "ytd": 1.0, "from": pd.Timestamp("2026-04-19"), "city": "X", "name": "A", "code": 1, "principal": "P"},
+          {"mtd": 50.0, "ytd": 1.0, "from": pd.Timestamp("2026-12-16"), "city": "X", "name": "B", "code": 2, "principal": "P"}]
+    for r in st:
+        r["mtd_proj"] = R._tva_proj_mtd(r, asof)
+    want = st[0]["mtd_proj"] + st[1]["mtd_proj"]
+    assert R._tva_total(st, "T")["mtd_proj"] == want
+    for g in (R._tva_group(st), R._tva_group_principal(st)):
+        assert [r["mtd_proj"] for k, r in g if k == "subtotal"][-1] == want
