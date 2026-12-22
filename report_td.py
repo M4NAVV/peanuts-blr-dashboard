@@ -2021,7 +2021,9 @@ def _tva_proj_mtd(r, asof):
     Days run from the later of the 1st and the row's own start (`from`); a total is projected from its own sum, not
     added up from its stores' projections."""
     start = max(asof.replace(day=1), pd.Timestamp(r["from"]))
-    return PROJ.project(r["mtd"], start, asof, None, PROJ.month_days(asof))
+    # ★ OPENING MONTH (#134): a row that opened mid-month can only trade from its start to the month's end, so its
+    # rate is scaled to those days (AECS, 16 Dec: 16, not 31). A row trading since the 1st keeps the whole month.
+    return PROJ.project(r["mtd"], start, asof, None, PROJ.month_days(asof) - (start.day - 1))
 
 
 def _tva_cols():

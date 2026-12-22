@@ -67,4 +67,9 @@ def test_projected_mtd_is_the_snapshots_rule():
     asof = pd.Timestamp("2026-12-21")
     f = lambda mtd, start: round(R._tva_proj_mtd({"mtd": mtd, "from": pd.Timestamp(start)}, asof))
     assert f(94491467, "2026-04-01") == 139487404
-    assert f(456077, "2026-12-16") == 2356398          # opened mid-month: its own six days
+    # opened mid-month: its own six days, over the 16 it can trade in December
+    assert f(456077, "2026-12-16") == 1216205
+    # a total holding older stores starts with the oldest, so it keeps the whole month
+    tot = R._tva_total([{"mtd": 100.0, "ytd": 0.0, "from": pd.Timestamp("2026-04-19")},
+                        {"mtd": 50.0, "ytd": 0.0, "from": pd.Timestamp("2026-12-16")}], "T")
+    assert round(R._tva_proj_mtd(tot, asof), 4) == round(150 / 21 * 31, 4)
