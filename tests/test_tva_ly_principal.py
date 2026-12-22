@@ -63,7 +63,7 @@ def test_projected_mtd_is_the_snapshots_rule():
     import report_td as R
     for heads in ([h for h, _ in R._tva_cols()], [h for h, _ in R.TVA_PRIN_COLS]):
         i = heads.index("TTM/PROJECTED MTD")
-        assert heads[i - 1] == "MTD GD %" and heads[i + 1] == "YTD TARGET"
+        assert heads[i - 2:i] == ["MTD GD %", "LY TOTAL MTD"] and heads[i + 1] == "YTD TARGET"
     asof = pd.Timestamp("2026-12-21")
     f = lambda mtd, start: round(R._tva_proj_mtd({"mtd": mtd, "from": pd.Timestamp(start)}, asof))
     assert f(94491467, "2026-04-01") == 139487404
@@ -78,3 +78,26 @@ def test_projected_mtd_is_the_snapshots_rule():
     assert R._tva_total(st, "T")["mtd_proj"] == want
     for g in (R._tva_group(st), R._tva_group_principal(st)):
         assert [r["mtd_proj"] for k, r in g if k == "subtotal"][-1] == want
+
+
+def test_ly_totals_are_last_years_whole_month_and_year():
+    """22 Dec 2026 (Manav): LY TOTAL MTD just before TTM/PROJECTED MTD, LY TOTAL YTD just before the year-end column
+    (last on the parent page, which has none). Whole periods; no last year = blank, never 0; totals = sum of rows."""
+    heads = [h for h, _ in R._tva_cols()]
+    assert heads[-2] == "LY TOTAL YTD" and heads[-1] in ("TTM SALES", "TTM/PROJECTED")
+    assert R.TVA_PRIN_COLS[-1][0] == "LY TOTAL YTD"
+    asof, fy = pd.Timestamp("2026-12-21"), pd.Timestamp("2026-04-01")
+    ts = pd.Timestamp
+    east = pd.DataFrame([(ts(d), 1, s, "East & NE") for d, s in (
+        ("2025-03-31", 1.0), ("2025-04-01", 10.0), ("2025-12-01", 100.0), ("2025-12-21", 200.0), ("2025-12-31", 400.0),
+        ("2026-01-01", 1000.0), ("2026-03-31", 2000.0), ("2026-04-01", 9.0), ("2026-12-20", 50.0))]
+        + [(ts("2026-12-20"), 2, 70.0, "East & NE"), (ts("2025-12-05"), 2, 0.0, "East & NE")],
+        columns=["date", "code", "sales", "region"]).assign(brand="B", city="X", location="L", takeover_date=pd.NaT)
+    ly = R._tva_ly(east, asof, {}, fy, vfl_df=pd.DataFrame())
+    assert ly[1]["mtd_ly_total"] == 700.0 and ly[1]["ytd_ly_total"] == 3710.0
+    assert ly[1]["mtd_ly"] == 300.0                                    # the like-to-like column is untouched
+    assert "mtd_ly_total" not in ly.get(2, {}) and "ytd_ly_total" not in ly.get(2, {})
+    r = _rows()
+    r[0]["mtd_ly_total"], r[1]["mtd_ly_total"] = 700.0, 5.0
+    t = R._tva_total(r, "T")
+    assert t["mtd_ly_total"] == 705.0 and t["ytd_ly_total"] is None

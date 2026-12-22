@@ -1998,11 +1998,12 @@ def build_night_sms(pf_df, region=None, targets=None,
 TVA_COLS = [
     ("CITY", "l"), ("LOCATION", "l"), ("BRAND", "l"),
     ("MTD TARGET", "r"), ("MTD ACHIEVED", "r"), ("MTD ACHIEVED %", "r"),
-    ("MTD BALANCE", "r"), ("LY MTD", "r"), ("MTD GD %", "r"), ("TTM/PROJECTED MTD", "r"),
+    ("MTD BALANCE", "r"), ("LY MTD", "r"), ("MTD GD %", "r"), ("LY TOTAL MTD", "r"),
+    ("TTM/PROJECTED MTD", "r"),
     ("YTD TARGET", "r"), ("YTD ACHIEVED", "r"), ("YTD ACHIEVED %", "r"),
     ("YTD BALANCE", "r"), ("LY YTD", "r"), ("YTD GD %", "r"),
     ("YEAR TARGET", "r"), ("YEAR ACHIEVED %", "r"),
-    ("AVG DAY SALES", "r"), ("TTM SALES", "r"),
+    ("AVG DAY SALES", "r"), ("LY TOTAL YTD", "r"), ("TTM SALES", "r"),
 ]
 
 
@@ -2042,6 +2043,7 @@ _TVA_VALUES = ("mtd_target", "mtd", "mtd_bal", "ytd_target", "ytd", "ytd_bal",
                # ★ 12 Nov 2026 (Manav: "Add LY MTD and GD% | LY YTD GD%"): the like-to-like pairs behind each GD%.
                # A store with no comparable span carries None and drops out of every total's pair (LTL).
                "mtd_ty_l2l", "mtd_ly", "ytd_ty_l2l", "ytd_ly",
+               "mtd_ly_total", "ytd_ly_total",      # last year's WHOLE month / financial year (`_tva_ly`)
                "mtd_proj")          # TTM/PROJECTED MTD: a total adds up its stores' own projections
 
 
@@ -2068,8 +2070,23 @@ def _tva_ly(pf_df, asof, start_of, fy_start, vfl_df=None) -> dict:
             d[f"{key}_ty_l2l"] = float(ty.get(code, 0.0))
             d[f"{key}_ly"] = float(ly.get(code, 0.0))
 
+    # ★ LY TOTAL MTD / LY TOTAL YTD (Manav, 22 Dec 2026): last year's WHOLE month and WHOLE financial year, to read
+    # against the two projected columns. Same feed per region as LY MTD / LY YTD, but every rupee of the period: not
+    # cut at today's date, at the takeover or to a like-to-like span. A store with nothing sold then stays blank,
+    # never 0. Whole rupees, so the printed rows add to the printed totals.
+    m0 = asof.replace(day=1) - yr
+    whole = (("mtd", m0, m0 + pd.offsets.MonthEnd(0)), ("ytd", fy_start - yr, fy_start - pd.Timedelta(days=1)))
+
+    def put_total(fr):
+        for key, a, z in whole:
+            tot = fr[(fr["date"] >= a) & (fr["date"] < z + pd.Timedelta(days=1))].groupby("code")["sales"].sum()
+            for code, v in tot.items():
+                if round(v) > 0:
+                    out.setdefault(int(code), {})[f"{key}_ly_total"] = float(round(v))
+
     east = pf_df[pf_df["region"] == "East & NE"]
     if not east.empty:
+        put_total(east)
         b = ES.l2l_bounds(east, "code", "sales", PL.closed_map(), asof, opened=PL.opened_map(east, asof))
         for kind, key in (("MTD", "mtd"), ("YTD", "ytd")):
             cur, pri = PL._window_frames(east, kind, asof)
@@ -2093,6 +2110,7 @@ def _tva_ly(pf_df, asof, start_of, fy_start, vfl_df=None) -> dict:
                           "sales": v[L.COL_AMOUNT].astype(float)}).dropna(subset=["code"])
         v["code"] = v["code"].astype(int)
         if not v.empty:
+            put_total(v)
             b = ES.l2l_bounds(v, "code", "sales", L.closed_map(), asof)
             for key, start_fn in (("mtd", lambda c: asof.replace(day=1)),
                                   ("ytd", lambda c: start_of.get(c, fy_start))):
@@ -2201,7 +2219,8 @@ def target_vs_ach(pf_df, asof=None, targets_df=None) -> dict:
             "ytd_target": float(yt) if yt else None,
             "year_target": float(yr) if yr is not None and pd.notna(yr) else None,
             "principal": prin.get(c, ""),
-            **{k: ly.get(c, {}).get(k) for k in ("mtd_ty_l2l", "mtd_ly", "ytd_ty_l2l", "ytd_ly")},
+            **{k: ly.get(c, {}).get(k) for k in ("mtd_ty_l2l", "mtd_ly", "ytd_ty_l2l", "ytd_ly",
+                                                     "mtd_ly_total", "ytd_ly_total")},
         })
     for r in rows:
         r["mtd_bal"] = (r["mtd_target"] - r["mtd"]) if r["mtd_target"] else None
@@ -2468,12 +2487,13 @@ def render_target_vs_ach(sheet, region=None, by="city") -> "Image":
         return head + [
             _money(r["mtd_target"]), _money(r["mtd"]),
             pct(r["mtd"], r["mtd_target"]), _money(r["mtd_bal"]),
-            _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(r.get("mtd_proj")),
+            _money(r.get("mtd_ly")), _tva_gd(r, "mtd"),
+            _money(r.get("mtd_ly_total")), _money(r.get("mtd_proj")),
             _money(r["ytd_target"]), _money(r["ytd"]),
             pct(r["ytd"], r["ytd_target"]), _money(r["ytd_bal"]),
             _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
             _money(r["year_target"]), pct(r["ytd"], r["year_target"]),
-            _money(_avg_day(r)), _money(r.get("ttm"))]
+            _money(_avg_day(r)), _money(r.get("ytd_ly_total")), _money(r.get("ttm"))]
 
     def _avg_day(r):
         """Year to date ÷ the CALENDAR days this row has been trading.
@@ -2548,9 +2568,9 @@ def render_target_vs_ach(sheet, region=None, by="city") -> "Image":
 TVA_PRIN_COLS = [
     ("PRINCIPAL", "l"), ("BRANDS", "l"), ("STORES", "r"),
     ("MTD TARGET", "r"), ("MTD ACHIEVED", "r"), ("MTD ACHIEVED %", "r"), ("LY MTD", "r"), ("MTD GD %", "r"),
-    ("TTM/PROJECTED MTD", "r"),
+    ("LY TOTAL MTD", "r"), ("TTM/PROJECTED MTD", "r"),
     ("YTD TARGET", "r"), ("YTD ACHIEVED", "r"), ("YTD ACHIEVED %", "r"), ("LY YTD", "r"), ("YTD GD %", "r"),
-    ("YEAR TARGET", "r"), ("YEAR ACHIEVED %", "r"),
+    ("YEAR TARGET", "r"), ("YEAR ACHIEVED %", "r"), ("LY TOTAL YTD", "r"),
 ]
 
 
@@ -2570,10 +2590,12 @@ def render_tva_principal(sheet, fill_w=None) -> "Image":
     def line(r, label, brands, n):
         return [label, brands, f"{n:,}",
                 _money(r["mtd_target"]), _money(r["mtd"]), pct(r["mtd"], r["mtd_target"]),
-                _money(r.get("mtd_ly")), _tva_gd(r, "mtd"), _money(r.get("mtd_proj")),
+                _money(r.get("mtd_ly")), _tva_gd(r, "mtd"),
+                _money(r.get("mtd_ly_total")), _money(r.get("mtd_proj")),
                 _money(r["ytd_target"]), _money(r["ytd"]), pct(r["ytd"], r["ytd_target"]),
                 _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
-                _money(r["year_target"]), pct(r["ytd"], r["year_target"])]
+                _money(r["year_target"]), pct(r["ytd"], r["year_target"]),
+                _money(r.get("ytd_ly_total"))]
 
     groups = {}
     for r in rows:
