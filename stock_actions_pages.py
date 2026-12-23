@@ -374,7 +374,7 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     if na:
         lead.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
                                 "check the goods inward; if they are not in the store, tell the office"))
-    if q or inc or na:
+    if q or inc or na or float(ex.get("pcs") or 0) > 0:   # ★ #150: an all-expired list still says why it is empty
         out.append((lead, "today's list"))
 
     def rows_of(ts, with_to=True):
