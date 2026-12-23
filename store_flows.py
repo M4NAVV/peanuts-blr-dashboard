@@ -384,8 +384,7 @@ def send_now_pages(inp, code, store, asof, font_px: int = 30):
         return []                                            # nothing to list: the one-line note in blocks() says why
     cap = A4._caption(W, "Send these now",
                       f"pieces VFL asked this store to send (store transfers and returns to VFL) that are still in the "
-                      f"store's stock today and still in date · due soonest first, up to 7 days ahead · a request past its due date has expired "
-                      f"(VFL raises a new one) and is not listed · "
+                      f"store's stock today · due soonest first, up to 7 days ahead · "
                       f"pack and send, then mark them packed in the POS · {len(rows):,} lines, {int(sum(r['n'] for r in rows)):,} pcs")
     one = FADM.table_image(rows[:1], spec, W, font_px=font_px, spread_numbers=True)
     two = FADM.table_image(rows[:2], spec, W, font_px=font_px, spread_numbers=True)
