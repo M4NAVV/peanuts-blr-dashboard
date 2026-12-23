@@ -119,7 +119,32 @@ def parse(texts: dict) -> dict:
                       "value": _num(r.get("GrossAmt")),
                       "dest": "Destination not known" if to is None else _dest(to), "to": _short(to or "")})
     grt = pd.DataFrame(g, columns=["code", "doc", "date", "pcs", "value", "dest", "to"]).drop_duplicates(["code", "doc"])
-    return {"orders": orders, "grt": grt, **open_lines(texts)}
+    return {"orders": orders, "grt": grt, "asked": asked_lines(texts), **open_lines(texts)}
+
+
+def asked_lines(texts: dict) -> pd.DataFrame:
+    """★ 23 Dec 2026 (back office via Manav: "transfer check … % of BT, % of STRF, % of VFL GRT, and last seven days
+    pendency"): EVERY advice line — Browntape (bt), VFL store transfer STFGR (stf), return to VFL NONGR/DEFGR (ret) —
+    with pieces asked and pieces done (the greater of packed and transferred, as everywhere in this module)."""
+    rows = []
+    for code, text in texts.get("GRT_Advice_FY", {}).items():
+        for r in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
+            no = (r.get("AdviceNo") or "").strip()
+            bt = (r.get("BrownTape") or "").strip().lower() == "yes"
+            kind = "bt" if bt else ("stf" if no.upper().startswith("STF") else
+                                    ("ret" if no.upper().startswith(("NONGR", "DEFGR")) else None))
+            d = _date(r.get("AdviceDate"))
+            if kind is None or d is None:
+                continue
+            q = _num(r.get("OrderQty"))
+            done = min(max(_num(r.get("PacketQty")), _num(r.get("TransferredQty"))), q)
+            rows.append({"kind": kind, "code": code, "order": no, "date": d, "due": _date(r.get("DueDate")),
+                         "asked": q, "done": done, "left": max(q - done, 0),
+                         "ref": (re.search(r"IN-\d+", r.get("Remarks") or "").group(0)
+                                 if bt and re.search(r"IN-\d+", r.get("Remarks") or "") else no),
+                         "item": " · ".join(x for x in ((r.get("Cat1") or "").strip(), (r.get("Cat2") or "").strip(),
+                                                        (r.get("Cat4") or "").strip()) if x) or (r.get("ItemName") or "").strip()})
+    return pd.DataFrame(rows, columns=["kind", "code", "order", "date", "due", "asked", "done", "left", "ref", "item"])
 
 
 def open_lines(texts: dict) -> dict:
