@@ -473,12 +473,109 @@ def cards_ret_chase(inp, asof, stores):
     return out
 
 
+# ---------------------------------------------------------------- ★ 23 Dec 2026: TRANSFER CHECK (back office via Manav:
+# "dont make a new pdf for this, rather can we add this to the VFL report we already send in the morning") — how much of
+# what VFL asked was sent, for Browntape orders (BT), VFL store transfers (STRF) and returns to VFL (VFL GRT), by the
+# day raised; then every line raised in the last 7 days still pending and still in date (expired = dropped, #150/#152).
+TC_KINDS = (("bt", "BT"), ("stf", "STRF"), ("ret", "VFL GRT"))
+
+
+def tc_figs(inp, code, asof, days):
+    a = inp.get("asked")
+    if a is None or a.empty:
+        return None
+    w = a[(a["code"] == code) & (a["date"] > asof - dt.timedelta(days=days)) & (a["date"] <= asof)]
+    if w.empty:
+        return None
+    f = {}
+    for k, _ in TC_KINDS:
+        x = w[w["kind"] == k]
+        f[k + "a"], f[k + "d"] = float(x["asked"].sum()), float(x["done"].sum())
+    return f
+
+
+def _tc_pct(f, k, total=False):
+    a, d = f.get(k + "a") or 0, f.get(k + "d") or 0
+    if not a:
+        return "none raised" if total else D
+    return _pct(d, a)
+
+
+def card_transfer_check(inp, asof, stores, days):
+    import house_card as HC
+    asof = pd.Timestamp(asof).date()
+
+    def vals(f, name):
+        tot = name.endswith("TOTAL")
+        v = [name]
+        for k, _ in TC_KINDS:
+            v += [_z(f.get(k + "a")), _z(f.get(k + "d")), _tc_pct(f, k, tot)]
+        return v, set()
+    rows, o = _banded(stores, lambda c: tc_figs(inp, c, asof, days), vals)
+    cols = [("Store", "l")]
+    for _, lab in TC_KINDS:
+        cols += [(f"{lab} asked (pcs)", "r"), (f"{lab} sent (pcs)", "r"), (f"{lab} sent %", "r")]
+    tiles = [(f"{lab} sent", _tc_pct(o, k, True), False) for k, lab in TC_KINDS]
+    a0 = asof - dt.timedelta(days=days - 1)
+    return HC.card("Transfer check", f"Transfer check — last {days} days", _when(asof), tiles,
+                   HC.grid(cols, rows, dense=True),
+                   f"What VFL asked each store to send, raised {a0:%d %b}–{asof:%d %b}, in pieces · BT = Browntape online "
+                   f"orders · STRF = VFL store transfers (STFGR) · VFL GRT = returns to VFL (NONGR non-moving, DEFGR "
+                   f"defective) · sent = the greater of packed and transferred · % = pieces sent ÷ pieces asked on each "
+                   f"row (totals from the summed pieces, never an average of store %) · '–' = nothing raised at the store "
+                   f"· 'none raised' = VFL raised none in the window", WIDTH)
+
+
+def cards_pendency(inp, asof, stores, days=7):
+    import house_card as HC
+    asof = pd.Timestamp(asof).date()
+    a = inp.get("asked")
+    lab = dict(TC_KINDS)
+    cols = [("Store", "L"), ("Kind", "L"), ("Request", "L"), ("Piece", "L"), ("Pieces pending", "r"), ("Raised", "c"),
+            ("Due", "c"), ("Days left", "r")]
+    lines = []
+    for region in REGIONS:
+        for code, name, reg in stores:
+            if reg != region or a is None or a.empty:
+                continue
+            w = a[(a["code"] == code) & (a["date"] > asof - dt.timedelta(days=days)) & (a["date"] <= asof) & (a["left"] > 0)]
+            w = w[w["due"].isna() | (w["due"] >= asof)]          # past its due date = expired, dropped (#150/#152)
+            first = True
+            for _, r in w.sort_values(["due", "date", "order"], na_position="last").iterrows():
+                left = None if pd.isna(r["due"]) else (r["due"] - asof).days
+                lines.append({"kind": "store", "red": {7} if left == 0 else set(), "n": r["left"],
+                              "vals": [name if first else "", lab[r["kind"]], r["ref"], r["item"] or D, _z(r["left"]),
+                                       f"{r['date']:%d %b}", D if left is None else f"{r['due']:%d %b}",
+                                       D if left is None else ("due today" if left == 0 else f"{left}")]})
+                first = False
+    tiles = [("Lines pending", f"{len(lines)}"), ("Pieces pending", _z(sum(r["n"] for r in lines)))]
+    note = (f"Every line raised in the last {days} days ({asof - dt.timedelta(days=days - 1):%d %b}–{asof:%d %b}) not yet "
+            "sent and still in date, to follow up with the store · a line past its due date has expired and is not "
+            "listed · red = due today")
+    if not lines:
+        return [HC.card("Transfer check", f"Last {days} days pendency", _when(asof), tiles,
+                        HC.grid(cols, [{"kind": "grand", "vals": ["NOTHING PENDING"] + [""] * 7}], dense=True), note, WIDTH)]
+    size = -(-len(lines) // -(-len(lines) // LIST_ROWS))
+    parts = [lines[i:i + size] for i in range(0, len(lines), size)]
+    out = []
+    for k, part in enumerate(parts, 1):
+        if k > 1 and not part[0]["vals"][0]:
+            prev = next(r["vals"][0] for r in reversed(lines[:lines.index(part[0])]) if r["vals"][0])
+            part[0] = dict(part[0], vals=[f"{prev} (contd.)"] + part[0]["vals"][1:])
+        out.append(HC.card("Transfer check", f"Last {days} days pendency" + (f" ({k} of {len(parts)})" if len(parts) > 1 else ""),
+                           _when(asof), tiles if k == 1 else [], HC.grid(cols, part, dense=True), note, WIDTH))
+    return out
+
+
 def build_cards(inp, asof):
     asof = pd.Timestamp(asof).date()
     stores = _stores(inp)
     return ([card_follow(inp, asof, stores), card_due(inp, asof, stores), card_returns(inp, asof, stores),
              card_orders(inp, asof, stores, "bt"), card_orders(inp, asof, stores, "stf"),
-             card_grt(inp, asof, stores)] + cards_chase(inp, asof, stores) + cards_ret_chase(inp, asof, stores))
+             card_grt(inp, asof, stores)] + cards_chase(inp, asof, stores) + cards_ret_chase(inp, asof, stores)
+            # ★ 23 Dec 2026 (back office's transfer check, inside VFL 14 — no new PDF)
+            + [card_transfer_check(inp, asof, stores, 7), card_transfer_check(inp, asof, stores, 30)]
+            + cards_pendency(inp, asof, stores, 7))
 
 
 def build_pdf(inp, asof, basis_label: str = "") -> tuple[str, bytes]:

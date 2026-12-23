@@ -1,5 +1,6 @@
 """store_flows_report (11 Dec 2026): the back-office pages add up — made-up files, no Drive."""
 import datetime as dt
+import pandas as pd
 
 import store_flows_report as SFR
 import test_store_flows as T
@@ -18,7 +19,10 @@ def test_cards_build_with_region_totals(monkeypatch):
     import grt as GRT
     monkeypatch.setattr(GRT, "stores", lambda: {112: ("Jayanagar, Bengaluru", "South"), 58: ("Siliguri", "East & NE")})
     cards = SFR.build_cards(T.inp(), T.ASOF)            # html only — drawing needs Chrome, the content does not
-    assert len(cards) == 7                              # ★ 14 Dec: + "Past due — is the stock still here?", "Returns to VFL"
+    assert len(cards) == 10                             # ★ 14 Dec: + "Past due — is the stock still here?", "Returns to VFL"
+    # ★ 23 Dec: + Transfer check 7 days, 30 days, last 7 days pendency
+    for title in ("Transfer check — last 7 days", "Transfer check — last 30 days", "Last 7 days pendency"):
+        assert any(title in c for c in cards), title
     for title in ("Follow-up — what is open", "Past due — is the stock still here?", "Returns to VFL — what is open",
                   "Online orders — overall", "Store transfers — overall", "Where the stock went",
                   "To chase — South"):
@@ -72,3 +76,22 @@ def test_no_stock_list_means_dash_not_a_guess():
     inp = _over([("stf", 58, "STFGR/9", d(2026, 11, 1), d(2026, 11, 8), "", "B9", "z", 3, 100)])
     f = SFR.due_figs(inp, 58, T.ASOF)
     assert f["has"] == 0 and "ip" not in f and f["tp"] == 3
+
+
+def test_transfer_check_pct_from_summed_pieces_and_none_raised():
+    import datetime as dt
+    a = pd.DataFrame([
+        {"kind": "bt", "code": 1, "order": "B1", "date": dt.date(2026, 12, 20), "due": dt.date(2027, 1, 19), "asked": 1, "done": 1, "left": 0, "ref": "IN-1", "item": "x"},
+        {"kind": "bt", "code": 2, "order": "B2", "date": dt.date(2026, 12, 21), "due": dt.date(2027, 1, 20), "asked": 9, "done": 0, "left": 9, "ref": "IN-2", "item": "y"},
+        {"kind": "stf", "code": 2, "order": "S1", "date": dt.date(2026, 12, 18), "due": dt.date(2026, 12, 21), "asked": 2, "done": 0, "left": 2, "ref": "STFGR/EXPIRED-ONE", "item": "z"},
+        {"kind": "stf", "code": 2, "order": "S0", "date": dt.date(2026, 11, 1), "due": dt.date(2026, 11, 8), "asked": 5, "done": 5, "left": 0, "ref": "S0", "item": "z"}])
+    inp = {"asked": a}
+    asof = dt.date(2026, 12, 22)
+    f1, f2 = SFR.tc_figs(inp, 1, asof, 7), SFR.tc_figs(inp, 2, asof, 7)
+    tot = {k: f1[k] + f2[k] for k in f1}
+    assert SFR._tc_pct(tot, "bt", True) == "10.0%"            # 1 of 10 pieces, not the mean of 100% and 0%
+    assert SFR._tc_pct(tot, "ret", True) == "none raised"     # nothing raised: words, never 0%
+    assert SFR._tc_pct(f1, "ret") == SFR.D
+    stores = [(1, "One", "South"), (2, "Two", "South")]
+    html = "".join(SFR.cards_pendency(inp, asof, stores, 7))
+    assert "IN-2" in html and "STFGR/EXPIRED-ONE" not in html                # S1 is past its due date: expired, not listed
