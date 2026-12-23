@@ -317,6 +317,22 @@ def _pick(q, mix=None, cap=None):
     return today, rest
 
 
+def expired(rec, code=None):
+    """★ 23 Dec 2026 (#149/#150): the engine's expired VFL requests still in our stores — the SAME pieces as the
+    Monday ho@ 'Expired - re-raise' sheet (stores[code]["expired"] = {pcs, value, requests}). (pcs, value, requests),
+    for one store or the whole estate; None when the record has no such field (engine before #150)."""
+    if isinstance(rec, Exception) or not rec:
+        return None
+    sts = rec.get("stores") or {}
+    got = [sts.get(str(code))] if code is not None else list(sts.values())
+    got = [(x or {}).get("expired") for x in got]
+    if all(g is None for g in got):
+        return None
+    g = [x for x in got if x]
+    return (float(sum(float(x.get("pcs") or 0) for x in g)), float(sum(float(x.get("value") or 0) for x in g)),
+            int(sum(int(x.get("requests") or 0) for x in g)))
+
+
 def _v3_pages(rec, st, store, names, page, W, font_px):
     import festive_admin as FADM
     import snapshots_a4 as A4
@@ -349,6 +365,12 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                       "today's go. Each night's stock list closes every piece that has left the store, with no ticking; "
                       "a piece not sent stays on the list.")
     lead = [how]
+    ex = (st.get("expired") or {})
+    if float(ex.get("pcs") or 0) > 0:                    # ★ 23 Dec 2026 (#150, Chief): say why requests left the list
+        lead.append(A4._caption(W, f"Expired VFL requests: {int(float(ex['pcs'])):,} pcs — do not send",
+                                "VFL's requests for these pieces passed their due date with the piece still "
+                                "here; they have expired and are off your list · keep the pieces on the floor · head office "
+                                "asks VFL to raise new requests, which come onto this page as new"))
     if na:
         lead.append(A4._caption(W, f"Not arrived: {int(sum(float(m['pcs']) for m in na)):,} pcs sent to you over 7 days ago",
                                 "check the goods inward; if they are not in the store, tell the office"))

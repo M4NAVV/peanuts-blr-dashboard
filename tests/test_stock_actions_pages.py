@@ -33,3 +33,14 @@ def test_file_flag_wins(monkeypatch):
     rec = {"day": "2026-12-21", "monday_order": True,
            "stores": {"112": {"as_of": "2026-12-20", "queue": [], "today_n": 0, "coming": [], "refill": _ref()}}}
     assert "Order these from VFL this week" in _heads(monkeypatch, rec)
+
+
+def test_engine_expired_field_read_for_store_and_estate():
+    """#150 (23 Dec 2026): the manager line reads the engine's expired figure; missing field = say nothing, never guess."""
+    import stock_actions_pages as SAP
+    rec = {"stores": {"112": {"expired": {"pcs": 180, "value": 1e5, "requests": 24}},
+                      "107": {"expired": {"pcs": 80, "value": 5e4, "requests": 9}}, "58": {}}}
+    assert SAP.expired(rec, 112) == (180.0, 1e5, 24)
+    assert SAP.expired(rec) == (260.0, 1.5e5, 33)
+    assert SAP.expired({"stores": {"112": {}}}) is None
+    assert SAP.expired(RuntimeError("x")) is None
