@@ -347,7 +347,10 @@ def send_now_rows(inp, code, asof, soon_days: int = 7):
     ln = SR.past_due(inp, code, asof)
     if ln.empty:
         return []
-    ln = ln[(ln["in_pcs"] > 0) & (ln["late"] > -soon_days)].sort_values(["late", "date"], ascending=[False, True])
+    # ★ 23 Dec 2026 (Manav #149, GRT expiry): a request past VFL's due date has EXPIRED — as good as closed, never
+    # chased; VFL's back office raises a new one. So the manager sees only requests still in date (due today or in
+    # the next 7 days); expired pieces go to the head office's weekly 'Expired - re-raise' sheet instead.
+    ln = ln[(ln["in_pcs"] > 0) & (ln["late"] <= 0) & (ln["late"] > -soon_days)].sort_values(["late", "date"], ascending=[False, True])
     out = []
     for _, r in ln.iterrows():
         late = int(r["late"])
@@ -379,10 +382,10 @@ def send_now_pages(inp, code, store, asof, font_px: int = 30):
 
     if not rows:
         return []                                            # nothing to list: the one-line note in blocks() says why
-    late = sum(r["n"] for r in rows if r["late"])
     cap = A4._caption(W, "Send these now",
                       f"pieces VFL asked this store to send (store transfers and returns to VFL) that are still in the "
-                      f"store's stock today · {int(late):,} pcs past due, oldest first, then those due in the next 7 days · "
+                      f"store's stock today and still in date · due soonest first, up to 7 days ahead · a request past its due date has expired "
+                      f"(VFL raises a new one) and is not listed · "
                       f"pack and send, then mark them packed in the POS · {len(rows):,} lines, {int(sum(r['n'] for r in rows)):,} pcs")
     one = FADM.table_image(rows[:1], spec, W, font_px=font_px, spread_numbers=True)
     two = FADM.table_image(rows[:2], spec, W, font_px=font_px, spread_numbers=True)
