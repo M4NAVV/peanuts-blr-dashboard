@@ -101,3 +101,26 @@ def test_ly_totals_are_last_years_whole_month_and_year():
     r[0]["mtd_ly_total"], r[1]["mtd_ly_total"] = 700.0, 5.0
     t = R._tva_total(r, "T")
     assert t["mtd_ly_total"] == 705.0 and t["ytd_ly_total"] is None
+
+
+def test_exec_snapshot_ly_total_is_the_tables_own_total():
+    """24 Dec 2026 (Manav): LY TOTAL just before the projected column, in the EXECUTIVE and the VFL snapshot. Month
+    rows = the table's LY TOTAL MTD, year rows = its LY TOTAL YTD, for the total and each region."""
+    import pandas as pd
+    heads = [h for h, _ in R._tva_exec_cols()]
+    assert heads[-2] == "LY TOTAL" and heads[-1].startswith("PROJECTED")
+
+    def row(region, m, y):
+        return {"region": region, "brand": "MANYAVAR", "mtd": 10, "ytd": 50, "mtd_target": 20, "year_target": 200,
+                "from": pd.Timestamp("2026-04-01"), "ttm": 60.0, "mtd_ly_total": m, "ytd_ly_total": y}
+    rows = [row("East & NE", 100.0, 1000.0), row("East & NE", None, 7.0), row("South", 30.0, 300.0), row("South", None, None)]
+    rows.append({**row("South", 5.0, 9.0), "brand": "TURTLE"})
+    sheet = {"rows": rows, "asof": pd.Timestamp("2026-12-22"), "fy_start": pd.Timestamp("2026-04-01")}
+    got = [(r["label"], r["ly_total"]) for k, r in R.tva_exec_rows(sheet) if k != "head"]
+    assert got == [("OVERALL", 135.0), ("EAST & NE", 100.0), ("SOUTH", 35.0),
+                   ("OVERALL", 1316.0), ("EAST & NE", 1007.0), ("SOUTH", 309.0)]
+    assert got[0][1] == R._tva_total(rows, "G. TOTAL")["mtd_ly_total"] and got[3][1] == R._tva_total(rows, "G. TOTAL")["ytd_ly_total"]
+    vfl = [r["ly_total"] for k, r in R.tva_exec_rows(sheet, R.is_vfl) if k != "head"]
+    assert vfl == [130.0, 100.0, 30.0, 1307.0, 1007.0, 300.0]                       # Turtle left out
+    for keep in (None, R.is_vfl):                                                   # and it draws, every row as wide as the head
+        assert R.render_tva_exec(sheet, keep, fill_w=3000).width == 3000
