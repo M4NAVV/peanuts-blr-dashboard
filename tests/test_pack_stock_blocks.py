@@ -84,3 +84,39 @@ def test_grt_moves_come_first_with_their_grt(monkeypatch):
     assert SA.pages(rec, 112, "Jayanagar", {})
     seen = [h for h in seen if "(continued)" not in h]
     assert seen[0] == "Pack for our stores — GRT raised — 2 pcs" and seen[1] == "Send back to VFL — 1 pcs"
+
+
+def _bands(monkeypatch, st):
+    seen = []
+    real = SA.band
+    monkeypatch.setattr(SA, "band", lambda W, c, title, what="": seen.append((title, what)) or real(W, c, title, what))
+    base = {"as_of": "2026-12-23", "queue": [_t(1, 2), _t(2, 1, "VFL store - Owner Pvt Ltd - Patna")], "today_n": 2,
+            "coming": [], "push": []}
+    got = SA.pages({"day": "2026-12-23", "stores": {"112": {**base, **st}}}, 112, "Jayanagar", {})
+    return got, [s for s in seen if "(continued)" not in s[0]]
+
+
+def _gr(n):
+    return [{"piece": f"D{i} · Red · 40", "bar": f"89{i:06d}", "days": "248+", "n": 1, "why": "VFL's GR lapsed, raise again"}
+            for i in range(n)]
+
+
+def test_the_sansar_blocks_replace_send_back_to_vfl(monkeypatch):
+    """★ 24 Dec 2026 (#192 + #193)."""
+    got, seen = _bands(monkeypatch, {"sansar": _gr(50), "sansar_wait": 2510, "sansar_pack": _gr(3)})
+    heads = [h for h, _ in seen]
+    assert "Raise a GR in SANSAR — 50 pcs" in heads and "Pack for VFL — accepted — 3 pcs" in heads
+    assert not [h for h in heads if h.startswith("Send back to VFL")]
+    assert "2,510 pcs" in dict(seen)["Raise a GR in SANSAR — 50 pcs"] and len(got) == 2
+
+
+def test_an_empty_sansar_list_still_says_nothing_today(monkeypatch):
+    got, seen = _bands(monkeypatch, {"sansar": [], "sansar_wait": 0, "sansar_pack": []})
+    assert "Raise a GR in SANSAR — 0 pcs" in [h for h, _ in seen] and got
+
+
+def test_a_file_without_the_sansar_list_keeps_send_back_to_vfl(monkeypatch):
+    """The returns must never drop off the page because the engine has not switched over."""
+    _, seen = _bands(monkeypatch, {})
+    heads = [h for h, _ in seen]
+    assert "Send back to VFL — 2 pcs" in heads and not [h for h in heads if "SANSAR" in h or "accepted" in h]

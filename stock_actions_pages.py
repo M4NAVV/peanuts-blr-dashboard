@@ -229,7 +229,7 @@ DAILY_LINES, ORDER_LINES, COMING_TOP = 50, 20, 5   # his 50 max a day (17 Dec 09
 # ★ 19 Dec 2026 — one highlighter band per action, the same family as the pack's yellow "Important Daily" band
 # (#FFD84D): light highlighter tints, ink words — each prints as a light grey in black and white, the words full contrast.
 BAND = {"ret": (255, 226, 130), "ours": (200, 234, 196), "vfl": (198, 222, 244), "coming": (250, 214, 190),
-        "push": (226, 214, 240)}
+        "push": (226, 214, 240), "pack": (255, 205, 150)}
 
 
 def band(W, colour, title, what=""):
@@ -352,15 +352,20 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     # stores · 3 VFL transfers · 4 Coming to you — each under its own highlighter band with the pieces it holds and one
     # line of what to do; numbering restarts at 1 in every block; an empty block says "Nothing today" (it was checked).
     out = []
+    if "sansar" in st:   # SANSAR system: VFL returns are the store's own GR list, not part of the 50
+        today_all = [t for t in today_all if t["kind"] != 1]
+        rest = [t for t in rest if t["kind"] != 1]
     today = today_all
     rest_n = rest
     kinds = {"ret": (1,), "ours": (3, 5), "vfl": (2,), "push": (4,)}   # ours = moves whose GRT is raised (#51/#67)
     grp = {k: [t for t in today if t["kind"] in v] for k, v in kinds.items()}
     how = A4._caption(W, f"Today: {len(today)} lines, {pcs(today, (1, 2, 3, 4, 5)):,} pcs (50 a day at most): "
-                         f"GRT moves {pcs(today, (3, 5))} pcs · VFL returns {pcs(today, (1,))} pcs · "
+                         f"GRT moves {pcs(today, (3, 5))} pcs · "
+                         + (f"VFL returns {pcs(today, (1,))} pcs · " if "sansar" not in st else "") +
                          f"VFL transfers {pcs(today, (2,))} pcs"
                          + (f" · Push on the floor {pcs(today, (4,))} pcs" if grp["push"] else ""),
-                      f"Waiting after today's list: GRT moves {pcs(rest_n, (3, 5))} pcs · VFL returns {pcs(rest_n, (1,))} pcs · "
+                      f"Waiting after today's list: GRT moves {pcs(rest_n, (3, 5))} pcs · "
+                      + (f"VFL returns {pcs(rest_n, (1,))} pcs · " if "sansar" not in st else "") +
                       f"VFL transfers {pcs(rest_n, (2,))} pcs; they come onto this page as "
                       "today's go. Each night's stock list closes every piece that has left the store, with no ticking; "
                       "a piece not sent stays on the list.")
@@ -386,17 +391,30 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     I_, TO_, WHY_ = ("i", "int", "#"), ("to", "text", "SEND TO"), ("why", "text", "WHY")
     # ★ 19 Dec 2026 21:40 — Manav: the GRT-raised moves FIRST (#67), then VFL returns (at least 10 a day, #68), then
     # VFL transfers, Coming to you, Push on the floor.
+    # ★ 24 Dec 2026 (#192 + #193, Manav): from the 25 Dec pack a store raises its own VFL returns in SANSAR — "Raise a GR in
+    # SANSAR", then "Pack for VFL — accepted". A record WITHOUT the "sansar" key keeps the old "Send back to VFL" block:
+    # its kind-1 returns must never drop off the page unseen.
+    if "sansar" in st:
+        S_ = [I_, P_, B_, ("days", "rtext", "DAYS IN STORE"), N_, WHY_]
+        wait = int(st.get("sansar_wait") or 0)
+        vfl_back = [("Raise a GR in SANSAR", BAND["ret"], st.get("sansar") or [], S_,
+                     "Raise a GR in SANSAR for these today (50 pieces a day at most, defective first). Once VFL accepts it, the "
+                     "piece moves to 'Pack for VFL' below." + (f" Waiting for the next days: {wait:,} pcs." if wait else "")),
+                    ("Pack for VFL — accepted", BAND["pack"], st.get("sansar_pack") or [], S_,
+                     "VFL accepted these GRs. Pack them for pickup before the due date. A piece drops off once it has gone back.")]
+    else:
+        vfl_back = [("Send back to VFL", BAND["ret"], grp["ret"], [I_, P_, B_, WHY_, N_],
+                     "Pack these for VFL against the request shown, oldest due first; at least 10 a day while returns are open.")]
     blocks = [("Pack for our stores — GRT raised", BAND["ours"], grp["ours"],
                [I_, P_, B_, TO_, ("grt", "text", "GRT"), N_], "The back office has raised these GRTs. Pack them for pickup."),
-              ("Send back to VFL", BAND["ret"], grp["ret"], [I_, P_, B_, WHY_, N_],
-               "Pack these for VFL against the request shown, oldest due first; at least 10 a day while returns are open."),
+              *vfl_back,
               ("VFL transfers", BAND["vfl"], grp["vfl"], [I_, P_, B_, TO_, WHY_, N_],
                "VFL asked for these to go to the store named; send against the request shown.")]
     if grp["push"]:
         blocks.append(("Push on the floor (today's list)", BAND["push"], grp["push"], [I_, P_, B_, WHY_, N_],
                        "Put these where customers see them first."))
     for title, col, ts, spec, what in blocks:
-        n = int(sum(float(t["pcs"]) for t in ts))
+        n = int(sum(float(t.get("pcs", t.get("n", 0))) for t in ts))
         head = band(W, col, f"{title} — {n:,} pcs", what if ts else "")   # an empty block: just "Nothing today"
         if not ts:
             empty = "Nothing today"
@@ -404,7 +422,8 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
                 empty = "Nothing today. Moves to our stores come here once the back office raises the GRT."
             out.append(([A4._stack([head, _line(W, empty)], gap=8)], title))
             continue
-        out.append(("flow", head, spec, rows_of(ts), title, band(W, col, f"{title} (continued)", "")))
+        rows = [dict(r, i=i) for i, r in enumerate(ts, 1)] if title.startswith(("Raise a GR", "Pack for VFL")) else rows_of(ts)
+        out.append(("flow", head, spec, rows, title, band(W, col, f"{title} (continued)", "")))
     ctitle = f"Coming to you — {int(sum(float(t['pcs']) for t in inc)):,} pcs"
     if inc:
         top = [{"i": i, "from": names.get(str(t["from"]), str(t["from"])), "piece": _piece(t["facts"]),
@@ -495,7 +514,7 @@ def _flow(parts, page, W, font_px, room, asof):
             continue
         _, cap, spec, rows, label = part[:5]
         cont = part[5] if len(part) > 5 else A4._caption(W, f"{label} (continued)", "")
-        if cur:   # ★ 19 Dec 2026: a block that fits a page whole is never broken — it starts on the next page instead
+        if cur and not str(label).startswith("Raise a GR"):   # ★ 19 Dec 2026: a block that fits a page whole is never broken — it starts on the next page instead (SANSAR list: starts under, rows split)
             whole = cap.height + 8 + FADM.table_image(rows, spec, W, font_px=font_px, spread_numbers=True).height + GAP
             if whole <= room and used + 40 + GAP + whole > room:
                 flush()
