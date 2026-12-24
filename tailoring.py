@@ -365,8 +365,17 @@ def load(cache_dir="data/tailoring/cache", reg=None):
         parsed.setdefault((s["store_code"], s["kind"]), []).append((s, f))
 
     frames = []
-    for (code, kind), every in parsed.items():
-        cands = [c for c in every if not is_app_book(c[0]["name"])]
+    for (code, kind), cands in parsed.items():
+        for c in cands:
+            # the app writes a balance or a refund as its own row: money, not another bill
+            c[1]["is_bill"] = c[1]["billed"] > 0 if is_app_book(c[0]["name"]) and len(c[1]) else True
+        if len(cands) > 1 and any(is_app_book(c[0]["name"]) for c in cands):
+            # ★ 24 Dec 2026 (T109, every store's counter): a store moving from its Excel book to the app book has both.
+            f, n = merge_books(code, kind, cands)
+            notes += n
+            if not f.empty:
+                frames.append(f)
+            continue
         if len(cands) > 1:
             # ★ LATEST DATA WINS, NOT LATEST TIMESTAMP (Manav, 23 Sep). Opening
             # a file to look at it updates its mtime; only the bills inside say
@@ -379,77 +388,82 @@ def load(cache_dir="data/tailoring/cache", reg=None):
                          f"'{kept[0]['name']}' (latest bill {when}), ignored "
                          + ", ".join(f"'{d[0]['name']}'" for d in cands[1:]))
             cands = [kept]
-        got = cands[0][1] if cands else pd.DataFrame()
-        # one app book per financial year, all of them count; two copies of one year's book = the same money twice
-        years = {}
-        for s, f in every:
-            if is_app_book(s["name"]) and not f.empty:
-                years.setdefault(s["name"].strip(), []).append(f)
-        if years:
-            for nm, fs in years.items():
-                if len(fs) > 1:
-                    notes.append(f"{code}/{kind}: {len(fs)} copies of '{nm}' - the fullest one is used")
-            app = pd.concat([max(fs, key=len) for fs in years.values()], ignore_index=True)
-            # the app writes a balance or a refund as its own row: money, not another bill
-            app["is_bill"] = app["billed"] > 0
-            got, more = join_books(got, app, f"{code}/{kind}")
-            notes += more
-        if not got.empty:
-            frames.append(got)
+        if not cands[0][1].empty:
+            frames.append(cands[0][1])
 
     for l in loose:
         notes.append(f"'{l['name']}' sits loose at the {l['region']} drive root, "
                      f"outside any store folder — not read")
 
     data = (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame())
-    if len(data):                                # a typed row always counts as a bill, as before
-        data["is_bill"] = (data["is_bill"].astype("boolean").fillna(True).astype(bool)
-                           if "is_bill" in data.columns else True)
     return data, notes, folders, sources
 
 
-# ★ 24 Dec 2026 (T109): the alterations counter app writes its own yearly book, 'PRGK Alterations 26-27.xlsx'.
-APP_BOOK = re.compile(r"^[A-Z0-9]{2,6} Alterations \d\d-\d\d\.xlsx$")
+APP_BOOK = re.compile(r"^[A-Z]{4} Alterations \d{2}-\d{2}\.xlsx$")
 
 
-def is_app_book(name) -> bool:
-    return bool(APP_BOOK.match(str(name or "").strip()))
+def is_app_book(name: str) -> bool:
+    """The counter's own book, written by peanuts-data alterations_book.py ('PRGK Alterations 26-27.xlsx')."""
+    return bool(APP_BOOK.match(name or ""))
 
 
-def bill_number(v):
-    """'PRJN/26-27/0057' -> 57, '57' -> 57, 57.0 -> 57; nothing readable -> None."""
-    m = re.search(r"(\d+)(?:\.0)?\s*$", str(v or ""))
-    return int(m.group(1)) if m else None
+def bill_key(no, day=None) -> str:
+    """The bill's year and number, comparable across books: the app writes PRGK/26-27/1006, the Excel book 1006.
+    ★ THE YEAR IS PART OF IT. Numbers restart every April, so 27-28's bill 1 is not 26-27's bill 1 - on the number
+    alone, the new year's first bills would have pushed last year's out of the totals. A plain number takes its
+    year from the row's date."""
+    s = str(no or "")
+    m = re.findall(r"\d+", re.sub(r"\.0$", "", s))
+    if not m:
+        return ""
+    y = re.search(r"/(\d\d-\d\d)/", s)
+    if y:
+        fy = y.group(1)
+    elif day is not None and pd.notna(day):
+        a = day.year - (day.month < 4)
+        fy = f"{a % 100:02d}-{(a + 1) % 100:02d}"
+    else:
+        fy = ""
+    return f"{fy}/{int(m[-1])}"
 
 
-def join_books(old, app, tag=""):
-    """(frame, notes): a store's hand-typed book up to the day its counter app started, the app's book from then on.
+def _keys(f):
+    return pd.Series([bill_key(n, d) for n, d in zip(f["bill_no"], f["date"])], index=f.index, dtype=object)
 
-    ★ ONE BOOK USED TO WIN, and the other's bills vanished. The app's book starts mid-year and carries on the paper
-    series, so taking the newest alone would drop the store's year so far. From the app's first day:
-      - a typed row for a bill the app also has is the same money twice -> the app's row counts;
-      - a typed row for an EARLIER bill (its balance, collected after the switch) is only in the typed book -> kept;
-      - anything else typed is left out and SAID, never dropped in silence.
-    """
-    made = app[app["billed"] > 0]
-    if made.empty:
-        return old, [f"{tag}: the counter app's book has no bills yet - the typed book is used"]
-    if old.empty:
-        return app, []
-    start = made["date"].min()
-    have = {bill_number(b) for b in made["bill_no"]} - {None}
-    first = min((bill_number(b) for b in made.loc[made["date"] == start, "bill_no"]
-                 if bill_number(b) is not None), default=None)
-    num = old["bill_no"].map(bill_number)
-    after = old["date"] >= start
-    earlier = num.map(lambda n: first is not None and pd.notna(n) and n < first)
-    out = pd.concat([old[~after | earlier], app], ignore_index=True)
-    lost = old[after & ~earlier & ~num.isin(have)]
-    notes = [f"{tag}: typed book to {start - pd.Timedelta(days=1):%d %b}, counter app from {start:%d %b}"]
-    if len(lost):
-        notes.append(f"{tag}: {len(lost)} typed row(s) since then are NOT in the counter app and are not counted, "
-                     f"e.g. bill {list(lost['bill_no'][:3])}, total {lost['total'].sum():,.0f}")
-    return out, notes
+
+def merge_books(code, kind, cands):
+    """(frame, notes): one store's books combined BY BILL NUMBER (24 Dec 2026, T109; the same rule as the dashboard).
+    Every bill once, all its rows from one book: the app's book wins a number found in both (a store keeps its Excel
+    alongside for the first week); between Excel copies, the copy with the latest bill wins (Manav, 23 Sep).
+    Rows with no bill number come only from the Excel copy with the latest bill, and are named in the notes."""
+    notes = []
+    order = sorted(cands, key=lambda c: (is_app_book(c[0].get("name", "")),
+                                         c[1]["date"].max() if not c[1].empty else pd.Timestamp.min), reverse=True)
+    taken, parts = set(), []
+    for s, f in order:
+        if f.empty:
+            continue
+        k = _keys(f)
+        new = f[(k != "") & ~k.isin(taken)]
+        taken |= set(k[k != ""])
+        if len(new):
+            parts.append(new)
+        skipped = int(((k != "") & ~f.index.isin(new.index)).sum())
+        if skipped:
+            notes.append(f"{code}/{kind}: '{s['name']}': {skipped} line(s) of bills already in a newer book not counted again")
+    excel = [c for c in order if not is_app_book(c[0].get("name", "")) and not c[1].empty]
+    for i, (s, f) in enumerate(excel):
+        blank = f[_keys(f) == ""]
+        if blank.empty:
+            continue
+        if i == 0:
+            parts.append(blank)
+            notes.append(f"{code}/{kind}: '{s['name']}': {len(blank)} line(s) with no bill number, counted - dates "
+                         + ", ".join(sorted({f"{d:%d %b}" for d in blank['date']})))
+        else:
+            notes.append(f"{code}/{kind}: '{s['name']}' (older copy): {len(blank)} line(s) with no bill number not counted")
+    notes.append(f"{code}/{kind}: {len(cands)} books combined by bill number - " + ", ".join(f"'{c[0]['name']}'" for c in order))
+    return (pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()), notes
 
 
 def store_names(folders) -> dict:

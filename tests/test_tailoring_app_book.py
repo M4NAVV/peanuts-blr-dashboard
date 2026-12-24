@@ -59,14 +59,14 @@ BOOK = "PRJN Alterations 26-27.xlsx"
 def test_the_year_before_the_switch_is_kept(tmp_path, monkeypatch):
     f, notes, _ = load(tmp_path, monkeypatch, [OLD, (BOOK, APP, [app(28, 57, 2500, due=1500), app(29, 58, 4500)])])
     assert f["total"].sum() == 2000 + 4000 + 500 + 1000 + 4500
-    assert len(f) == 5 and any("typed book to 27 Dec, counter app from 28 Dec" in n for n in notes)
+    assert len(f) == 5 and any("books combined by bill number" in n for n in notes)
 
 
 def test_a_bill_in_both_books_counts_once(tmp_path, monkeypatch):
     """The first week runs both side by side."""
     o = (OLD[0], HDR, OLD[2] + [old(28, 57, 2500, due=1500), old(29, 58, 4500)])
     f, notes, _ = load(tmp_path, monkeypatch, [o, (BOOK, APP, [app(28, 57, 2500, due=1500), app(29, 58, 4500)])])
-    assert f["total"].sum() == 12000 and not any("NOT in the counter app" in n for n in notes)
+    assert f["total"].sum() == 12000 and len(f) == 5
 
 
 def test_an_older_bills_balance_typed_after_the_switch_is_kept(tmp_path, monkeypatch):
@@ -75,11 +75,18 @@ def test_an_older_bills_balance_typed_after_the_switch_is_kept(tmp_path, monkeyp
     assert f["total"].sum() == 6500 + 1500 + 2500
 
 
-def test_a_bill_typed_only_in_excel_after_the_switch_is_said_out_loud(tmp_path, monkeypatch):
-    o = (OLD[0], HDR, OLD[2] + [old(29, 59, 900)])
-    f, notes, _ = load(tmp_path, monkeypatch, [o, (BOOK, APP, [app(28, 57, 2500)])])
-    assert f["total"].sum() == 6500 + 2500
-    assert any("1 typed row(s) since then are NOT in the counter app" in n and "900" in n for n in notes)
+def test_a_store_that_goes_back_to_excel_keeps_both(tmp_path, monkeypatch):
+    """The undo: the counter is switched off and the store types again. No bill from either book is lost."""
+    o = (OLD[0], HDR, OLD[2] + [old(30, 59, 900)])
+    f, _n, _ = load(tmp_path, monkeypatch, [o, (BOOK, APP, [app(28, 57, 2500), app(29, 58, 4500)])])
+    assert f["total"].sum() == 6500 + 2500 + 4500 + 900
+
+
+def test_numbers_restart_in_april_and_last_years_bill_1_stays(tmp_path, monkeypatch):
+    o = (OLD[0], HDR, [old(5, 1, 700, month=7)] + OLD[2])
+    y2 = [[dt.datetime(2027, 4, 2), "PRJN/27-28/1", "new bill", 3000, 0, 0, 3000, 3000, 0]]
+    f, _n, _ = load(tmp_path, monkeypatch, [o, ("PRJN Alterations 27-28.xlsx", APP, y2)])
+    assert f["total"].sum() == 700 + 6500 + 3000
 
 
 def test_a_balance_or_refund_row_is_money_not_another_bill(tmp_path, monkeypatch):
@@ -117,6 +124,8 @@ def test_only_the_apps_own_file_name_is_the_apps_book(name, yes):
     assert T.is_app_book(name) is yes
 
 
-@pytest.mark.parametrize("v,n", [("PRJN/26-27/0057", 57), ("57", 57), (57.0, 57), ("None", None), ("", None), ("1012", 1012)])
-def test_bill_number(v, n):
-    assert T.bill_number(v) == n
+@pytest.mark.parametrize("no,day,key", [("PRJN/26-27/0057", None, "26-27/57"), ("57", "2026-12-28", "26-27/57"),
+                                        ("57.0", "2027-03-31", "26-27/57"), ("1", "2027-04-01", "27-28/1"),
+                                        ("None", "2026-12-28", ""), ("", None, "")])
+def test_bill_key(no, day, key):
+    assert T.bill_key(no, pd.Timestamp(day) if day else None) == key
