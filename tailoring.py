@@ -136,7 +136,8 @@ def check(f: pd.DataFrame) -> list:
         if split.any():
             problems.append(f"{tag}: {int(split.sum())} row(s) where "
                             f"Cash + Card/Upi != Total")
-        dup = part["bill_no"].value_counts()
+        # the counter app's balance and refund rows repeat their bill's number by design
+        dup = (part[part["is_bill"]] if "is_bill" in part else part)["bill_no"].value_counts()
         dup = dup[(dup > 1) & (dup.index != "")]
         if len(dup):
             problems.append(f"{tag}: {len(dup)} repeated bill number(s), "
@@ -149,8 +150,9 @@ def freshness(f: pd.DataFrame, asof=None) -> pd.DataFrame:
     a store that stopped typing looks exactly like a store that stopped selling.
     """
     asof = pd.Timestamp(asof or pd.Timestamp.today()).normalize()
+    f = f.assign(is_bill=f["is_bill"] if "is_bill" in f else True)
     g = (f.groupby(["store_code", "kind"])
-           .agg(last_bill=("date", "max"), rows=("date", "size"),
+           .agg(last_bill=("date", "max"), rows=("is_bill", "sum"),
                 total=("total", "sum")).reset_index())
     g["days_since"] = (asof - g["last_bill"]).dt.days
     return g.sort_values("days_since")
@@ -363,7 +365,8 @@ def load(cache_dir="data/tailoring/cache", reg=None):
         parsed.setdefault((s["store_code"], s["kind"]), []).append((s, f))
 
     frames = []
-    for (code, kind), cands in parsed.items():
+    for (code, kind), every in parsed.items():
+        cands = [c for c in every if not is_app_book(c[0]["name"])]
         if len(cands) > 1:
             # ★ LATEST DATA WINS, NOT LATEST TIMESTAMP (Manav, 23 Sep). Opening
             # a file to look at it updates its mtime; only the bills inside say
@@ -376,15 +379,77 @@ def load(cache_dir="data/tailoring/cache", reg=None):
                          f"'{kept[0]['name']}' (latest bill {when}), ignored "
                          + ", ".join(f"'{d[0]['name']}'" for d in cands[1:]))
             cands = [kept]
-        if not cands[0][1].empty:
-            frames.append(cands[0][1])
+        got = cands[0][1] if cands else pd.DataFrame()
+        # one app book per financial year, all of them count; two copies of one year's book = the same money twice
+        years = {}
+        for s, f in every:
+            if is_app_book(s["name"]) and not f.empty:
+                years.setdefault(s["name"].strip(), []).append(f)
+        if years:
+            for nm, fs in years.items():
+                if len(fs) > 1:
+                    notes.append(f"{code}/{kind}: {len(fs)} copies of '{nm}' - the fullest one is used")
+            app = pd.concat([max(fs, key=len) for fs in years.values()], ignore_index=True)
+            # the app writes a balance or a refund as its own row: money, not another bill
+            app["is_bill"] = app["billed"] > 0
+            got, more = join_books(got, app, f"{code}/{kind}")
+            notes += more
+        if not got.empty:
+            frames.append(got)
 
     for l in loose:
         notes.append(f"'{l['name']}' sits loose at the {l['region']} drive root, "
                      f"outside any store folder — not read")
 
     data = (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame())
+    if len(data):                                # a typed row always counts as a bill, as before
+        data["is_bill"] = (data["is_bill"].astype("boolean").fillna(True).astype(bool)
+                           if "is_bill" in data.columns else True)
     return data, notes, folders, sources
+
+
+# ★ 24 Dec 2026 (T109): the alterations counter app writes its own yearly book, 'PRGK Alterations 26-27.xlsx'.
+APP_BOOK = re.compile(r"^[A-Z0-9]{2,6} Alterations \d\d-\d\d\.xlsx$")
+
+
+def is_app_book(name) -> bool:
+    return bool(APP_BOOK.match(str(name or "").strip()))
+
+
+def bill_number(v):
+    """'PRJN/26-27/0057' -> 57, '57' -> 57, 57.0 -> 57; nothing readable -> None."""
+    m = re.search(r"(\d+)(?:\.0)?\s*$", str(v or ""))
+    return int(m.group(1)) if m else None
+
+
+def join_books(old, app, tag=""):
+    """(frame, notes): a store's hand-typed book up to the day its counter app started, the app's book from then on.
+
+    ★ ONE BOOK USED TO WIN, and the other's bills vanished. The app's book starts mid-year and carries on the paper
+    series, so taking the newest alone would drop the store's year so far. From the app's first day:
+      - a typed row for a bill the app also has is the same money twice -> the app's row counts;
+      - a typed row for an EARLIER bill (its balance, collected after the switch) is only in the typed book -> kept;
+      - anything else typed is left out and SAID, never dropped in silence.
+    """
+    made = app[app["billed"] > 0]
+    if made.empty:
+        return old, [f"{tag}: the counter app's book has no bills yet - the typed book is used"]
+    if old.empty:
+        return app, []
+    start = made["date"].min()
+    have = {bill_number(b) for b in made["bill_no"]} - {None}
+    first = min((bill_number(b) for b in made.loc[made["date"] == start, "bill_no"]
+                 if bill_number(b) is not None), default=None)
+    num = old["bill_no"].map(bill_number)
+    after = old["date"] >= start
+    earlier = num.map(lambda n: first is not None and pd.notna(n) and n < first)
+    out = pd.concat([old[~after | earlier], app], ignore_index=True)
+    lost = old[after & ~earlier & ~num.isin(have)]
+    notes = [f"{tag}: typed book to {start - pd.Timedelta(days=1):%d %b}, counter app from {start:%d %b}"]
+    if len(lost):
+        notes.append(f"{tag}: {len(lost)} typed row(s) since then are NOT in the counter app and are not counted, "
+                     f"e.g. bill {list(lost['bill_no'][:3])}, total {lost['total'].sum():,.0f}")
+    return out, notes
 
 
 def store_names(folders) -> dict:
