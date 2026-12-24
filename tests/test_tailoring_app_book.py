@@ -59,7 +59,7 @@ BOOK = "PRJN Alterations 26-27.xlsx"
 def test_the_year_before_the_switch_is_kept(tmp_path, monkeypatch):
     f, notes, _ = load(tmp_path, monkeypatch, [OLD, (BOOK, APP, [app(28, 57, 2500, due=1500), app(29, 58, 4500)])])
     assert f["total"].sum() == 2000 + 4000 + 500 + 1000 + 4500
-    assert len(f) == 5 and any("books combined by bill number" in n for n in notes)
+    assert len(f) == 5 and any("books read as one" in n for n in notes)
 
 
 def test_a_bill_in_both_books_counts_once(tmp_path, monkeypatch):
@@ -122,10 +122,3 @@ def test_a_store_with_only_the_app(tmp_path, monkeypatch):
                                       ("PARKING-PRGK.xlsx", False), ("Copy of PRGK Alterations 26-27.xlsx", False)])
 def test_only_the_apps_own_file_name_is_the_apps_book(name, yes):
     assert T.is_app_book(name) is yes
-
-
-@pytest.mark.parametrize("no,day,key", [("PRJN/26-27/0057", None, "26-27/57"), ("57", "2026-12-28", "26-27/57"),
-                                        ("57.0", "2027-03-31", "26-27/57"), ("1", "2027-04-01", "27-28/1"),
-                                        ("None", "2026-12-28", ""), ("", None, "")])
-def test_bill_key(no, day, key):
-    assert T.bill_key(no, pd.Timestamp(day) if day else None) == key

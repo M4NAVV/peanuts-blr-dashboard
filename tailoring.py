@@ -407,62 +407,86 @@ def is_app_book(name: str) -> bool:
     return bool(APP_BOOK.match(name or ""))
 
 
-def bill_key(no, day=None) -> str:
-    """The bill's year and number, comparable across books: the app writes PRGK/26-27/1006, the Excel book 1006.
-    ★ THE YEAR IS PART OF IT. Numbers restart every April, so 27-28's bill 1 is not 26-27's bill 1 - on the number
-    alone, the new year's first bills would have pushed last year's out of the totals. A plain number takes its
-    year from the row's date."""
-    s = str(no or "")
-    m = re.findall(r"\d+", re.sub(r"\.0$", "", s))
-    if not m:
-        return ""
-    y = re.search(r"/(\d\d-\d\d)/", s)
-    if y:
-        fy = y.group(1)
-    elif day is not None and pd.notna(day):
-        a = day.year - (day.month < 4)
-        fy = f"{a % 100:02d}-{(a + 1) % 100:02d}"
-    else:
-        fy = ""
-    return f"{fy}/{int(m[-1])}"
+def _fy(d) -> str:
+    """'26-27' for any date from 1 Apr 2026 to 31 Mar 2027."""
+    y = d.year if d.month >= 4 else d.year - 1
+    return f"{y % 100:02d}-{(y + 1) % 100:02d}"
 
 
-def _keys(f):
-    return pd.Series([bill_key(n, d) for n, d in zip(f["bill_no"], f["date"])], index=f.index, dtype=object)
+def _app_key(no, d) -> tuple:
+    """An app bill's (financial year, number): PRGK/26-27/1006 -> ('26-27', 1006); the year from the date if absent."""
+    t = str(no or "")
+    m = re.search(r"(\d{2}-\d{2})/0*(\d+)\s*$", t)
+    if m:
+        return m.group(1), int(m.group(2))
+    m = re.search(r"(\d+)\s*$", t)
+    return (_fy(d), int(m.group(1))) if m else None
+
+
+def _excel_key(no, d):
+    """(financial year, number) of an Excel bill number that can match an app bill, else None.
+    Plain digits ('1006') take the year from the row's date; a number copied off the app's receipt
+    ('PRGK/26-27/1006', '26-27/1006') carries its own year. 'T1', '1A' never match."""
+    t = str(no or "").strip()
+    if t.endswith(".0"):
+        t = t[:-2]
+    if t.isdigit():
+        return _fy(d), int(t)
+    m = re.fullmatch(r"(?:[A-Za-z]{2,6}\s*/\s*)?(\d{2}-\d{2})\s*/\s*0*(\d+)", t)
+    return (m.group(1), int(m.group(2))) if m else None
 
 
 def merge_books(code, kind, cands):
-    """(frame, notes): one store's books combined BY BILL NUMBER (24 Dec 2026, T109; the same rule as the dashboard).
-    Every bill once, all its rows from one book: the app's book wins a number found in both (a store keeps its Excel
-    alongside for the first week); between Excel copies, the copy with the latest bill wins (Manav, 23 Sep).
-    Rows with no bill number come only from the Excel copy with the latest bill, and are named in the notes."""
+    """(frame, notes): one store's Excel book(s) and its counter app book(s), read as one (24 Dec 2026, T109, the
+    Chief's rule; stores reuse bill numbers and every 1 April restarts them):
+      app vs app      the full number incl. the year (PRGK/26-27/1006): a line in two app books counts once;
+      app vs Excel    an Excel line is dropped ONLY when its number (digits as written) is an app bill of the SAME
+                      financial year AND it is dated on or after the app's first bill - the week the store keeps
+                      both; every other Excel line stays (old bills 101-149, 'T1', last year's '1', a late balance);
+      Excel vs Excel  a line of an older copy is dropped when a newer copy has the same number as written on the
+                      same date (Manav 23 Sep: the copy with the latest bill is the store's book).
+    Lines with no bill number: from the newest Excel copy only, named in the notes."""
     notes = []
-    order = sorted(cands, key=lambda c: (is_app_book(c[0].get("name", "")),
-                                         c[1]["date"].max() if not c[1].empty else pd.Timestamp.min), reverse=True)
-    taken, parts = set(), []
-    for s, f in order:
-        if f.empty:
-            continue
-        k = _keys(f)
-        new = f[(k != "") & ~k.isin(taken)]
-        taken |= set(k[k != ""])
-        if len(new):
-            parts.append(new)
-        skipped = int(((k != "") & ~f.index.isin(new.index)).sum())
-        if skipped:
-            notes.append(f"{code}/{kind}: '{s['name']}': {skipped} line(s) of bills already in a newer book not counted again")
-    excel = [c for c in order if not is_app_book(c[0].get("name", "")) and not c[1].empty]
+    app = [c for c in cands if is_app_book(c[0].get("name", "")) and not c[1].empty]
+    excel = sorted([c for c in cands if not is_app_book(c[0].get("name", "")) and not c[1].empty],
+                   key=lambda c: c[1]["date"].max(), reverse=True)
+    parts, app_keys, seen_full = [], set(), set()
+    first = None
+    for s, f in app:
+        full = f["bill_no"].astype(str).str.strip() + "|" + f["date"].astype(str) + "|" + f["billed"].astype(str) + "|" + f["total"].astype(str)
+        keep = ~full.isin(seen_full)
+        seen_full |= set(full)
+        parts.append(f[keep])
+        for no, d in zip(f["bill_no"], f["date"]):
+            k = _app_key(no, d)
+            if k:
+                app_keys.add(k)
+        first = f["date"].min() if first is None else min(first, f["date"].min())
+    seen_xl = set()
     for i, (s, f) in enumerate(excel):
-        blank = f[_keys(f) == ""]
-        if blank.empty:
-            continue
+        raw = f["bill_no"].astype(str).str.strip().replace({"nan": "", "None": ""})
+        blank = raw == ""
+        dup_app = pd.Series([(first is not None and d >= first and _excel_key(no, d) in app_keys)
+                             for no, d in zip(raw, f["date"])], index=f.index)
+        key = raw + "|" + f["date"].astype(str)
+        dup_xl = key.isin(seen_xl) & ~blank
+        seen_xl |= set(key[~blank])
+        keep = ~blank & ~dup_app & ~dup_xl
         if i == 0:
-            parts.append(blank)
-            notes.append(f"{code}/{kind}: '{s['name']}': {len(blank)} line(s) with no bill number, counted - dates "
-                         + ", ".join(sorted({f"{d:%d %b}" for d in blank['date']})))
-        else:
-            notes.append(f"{code}/{kind}: '{s['name']}' (older copy): {len(blank)} line(s) with no bill number not counted")
-    notes.append(f"{code}/{kind}: {len(cands)} books combined by bill number - " + ", ".join(f"'{c[0]['name']}'" for c in order))
+            keep |= blank
+            if blank.any():
+                notes.append(f"{code}/{kind}: '{s['name']}': {int(blank.sum())} line(s) with no bill number, counted - dates "
+                             + ", ".join(sorted({f"{d:%d %b}" for d in f.loc[blank, 'date']})))
+        elif blank.any():
+            notes.append(f"{code}/{kind}: '{s['name']}' (older copy): {int(blank.sum())} line(s) with no bill number not counted")
+        if dup_app.any():
+            notes.append(f"{code}/{kind}: '{s['name']}': {int(dup_app.sum())} line(s) also on the counter app (same bill, same year) "
+                         f"counted once, from the app")
+        if dup_xl.any():
+            notes.append(f"{code}/{kind}: '{s['name']}': {int(dup_xl.sum())} line(s) already in a newer copy not counted again")
+        parts.append(f[keep])
+    notes.append(f"{code}/{kind}: {len(cands)} books read as one - " + ", ".join(f"'{c[0]['name']}'" for c in app + excel))
+    parts = [p for p in parts if not p.empty]
     return (pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()), notes
 
 
