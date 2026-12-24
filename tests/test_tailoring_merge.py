@@ -1,4 +1,6 @@
 """T109 (24 Dec 2026): an Excel book and the counter's app book are combined by bill number."""
+import tempfile
+
 import pandas as pd
 import pytest
 import tailoring as T
@@ -13,12 +15,13 @@ def fr(rows, src):
 def run(books):
     srcs = [{"store_code": 107, "kind": "alteration", "id": f"{i:08d}", "name": n} for i, (n, _) in enumerate(books)]
     by = {f"{i:08d}": f for i, (_, f) in enumerate(books)}
-    T.creds_path = lambda: "/etc/hosts"
-    T.drive = lambda k: None
-    T.fetch = lambda *a, **k: None
-    T.current_modified = lambda *a: ""
-    T.read_workbook = lambda local, c, k, sid: (by[sid], [])
-    d, notes, _, _ = T.load("/tmp/tcache-test", reg=(srcs, [], []))
+    with pytest.MonkeyPatch.context() as m, tempfile.TemporaryDirectory() as tmp:        # real readers come back after
+        m.setattr(T, "creds_path", lambda: "/etc/hosts")
+        m.setattr(T, "drive", lambda k: None)
+        m.setattr(T, "fetch", lambda *a, **k: None)
+        m.setattr(T, "current_modified", lambda *a: "")
+        m.setattr(T, "read_workbook", lambda local, c, k, sid: (by[sid], []))
+        d, notes, _, _ = T.load(tmp, reg=(srcs, [], []))
     return d, notes
 
 
