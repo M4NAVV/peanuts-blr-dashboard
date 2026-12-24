@@ -318,7 +318,8 @@ def _aggregate(work: pd.DataFrame, keys: list[str], feed: str, parts: set) -> pd
     g = keys or ["_all"]
     if feed == "tailoring":
         spec = {k: (k, "sum") for k in ("total", "billed", "due", "due_paid", "cash", "card_upi")}
-        spec.update({"jobs": ("date", "size"), "stores": ("store_code", "nunique"), "days": ("date", "nunique")})
+        tmp = tmp.assign(_job=tmp["is_bill"].astype(int) if "is_bill" in tmp else 1)   # app balance rows aren't jobs
+        spec.update({"jobs": ("_job", "sum"), "stores": ("store_code", "nunique"), "days": ("date", "nunique")})
         core = tmp.groupby(g, dropna=False).agg(**{k: v for k, v in spec.items() if k in parts}).reset_index()
         return core.drop(columns=["_all"]) if not keys else core
     if feed == "vfl":

@@ -95,7 +95,8 @@ def window(part, start, end) -> dict:
     s = part[(part["date"] >= start) & (part["date"] <= end)] \
         if len(part) else part
     out = {c: float(s[c].sum()) if len(s) else 0.0 for c in MONEY}
-    out["bills"] = int(len(s))
+    # the counter app's book writes a balance or refund as its own row: money in, not another bill
+    out["bills"] = int(s["is_bill"].sum()) if "is_bill" in s and len(s) else int(len(s))
     return out
 
 
