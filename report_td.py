@@ -2307,7 +2307,9 @@ TVA_EXEC_COLS = [
     ("", "l"), ("TARGET", "r"), ("ACHIEVED", "r"), ("ACHIEVED %", "r"),
     ("BALANCE TARGET", "r"), ("BALANCE %", "r"),
     ("BALANCE DAYS", "r"), ("AVG DAY SALES", "r"), ("PER DAY REQD", "r"),
-    ("PROJECTED", "r"),
+    # ★ 24 Dec 2026 (Manav): "just before the projected TTM in the executive screen shot insert the last year total MTD
+    # and YTD respectively" — and yes to the VFL SNAPSHOT as well: last year's whole month / whole year.
+    ("LY TOTAL", "r"), ("PROJECTED", "r"),
 ]
 
 
@@ -2376,6 +2378,9 @@ def tva_exec_rows(sheet, keep=None):
         elapsed = (asof - start).days + 1
         return {
             "label": label, "target": tgt or None, "ach": ach,
+            # ★ LY TOTAL (24 Dec 2026): last year's WHOLE month / WHOLE year — the store rows' own LY TOTAL MTD / YTD
+            # added the way `_tva_total` adds them, so it is the table's G. TOTAL and region totals, never a new sum
+            "ly_total": _tva_total(part, label).get("ytd_ly_total" if is_year else "mtd_ly_total"),
             "ach_pct": (ach / tgt * 100) if tgt else None,
             "bal": bal, "bal_pct": (bal / tgt * 100) if tgt else None,
             "days": days,
@@ -2430,7 +2435,7 @@ def render_tva_exec(sheet, keep=None, title="EXECUTIVE SNAPSHOT", fill_w=None) -
             note = ("against the month's target" if "MONTH" in r["label"]
                     else "against the year's target")
             grid.append((_cells([(f'{r["label"]}  ·  {note}  ·  '
-                                  f'{r["days"]} day(s) left', 10)],
+                                  f'{r["days"]} day(s) left', len(aligns))],
                                 aligns, HDR_BG, True), ROW_H))
             continue
         ink = INK
@@ -2445,6 +2450,7 @@ def render_tva_exec(sheet, keep=None, title="EXECUTIVE SNAPSHOT", fill_w=None) -
             f'{r["days"]:,}',
             _money(r["avg_day"]),
             _money(r["per_day"]),
+            _money(r["ly_total"]),
             _money(r["projected"]),
         ], aligns, TOTAL_BG if kind == "total" else None,
             kind == "total", ink=ink), ROW_H))
