@@ -2028,16 +2028,17 @@ def _tva_proj_mtd(r, asof):
     return float(round(PROJ.project(r["mtd"], start, asof, None, PROJ.month_days(asof) - (start.day - 1))))
 
 
-def _tva_cols():
+def _tva_cols(cols=None):
     """Under the trial the TTM column answers the year-end question, so it
     says so — a projection printed under a header reading TTM is a lie."""
     import yearend as _YE
+    cols = TVA_COLS if cols is None else cols      # page 1/3's table, or the parent page's (TVA_PRIN_COLS): one rule
     if not _YE.enabled():
-        return TVA_COLS
+        return cols
     # ★ 13 Nov 2026 (Manav): "make that year end ttm" → heading "TTM/PROJECTED" — the figures are unchanged: a store
     # with twelve months shows its trailing twelve months, a younger one its run-rate projection (yearend.year_end).
     return [(("TTM/PROJECTED", a) if h == "TTM SALES" else (h, a))
-            for h, a in TVA_COLS]
+            for h, a in cols]
 _TVA_VALUES = ("mtd_target", "mtd", "mtd_bal", "ytd_target", "ytd", "ytd_bal",
                "year_target", "ttm",
                # ★ 12 Nov 2026 (Manav: "Add LY MTD and GD% | LY YTD GD%"): the like-to-like pairs behind each GD%.
@@ -2577,6 +2578,7 @@ TVA_PRIN_COLS = [
     ("LY TOTAL MTD", "r"), ("TTM/PROJECTED MTD", "r"),
     ("YTD TARGET", "r"), ("YTD ACHIEVED", "r"), ("YTD ACHIEVED %", "r"), ("LY YTD", "r"), ("YTD GD %", "r"),
     ("YEAR TARGET", "r"), ("YEAR ACHIEVED %", "r"), ("LY TOTAL YTD", "r"),
+    ("TTM SALES", "r"),      # ★ 25 Dec 2026 (Manav): page 1's last column here too — the stores' own `ttm`, summed
 ]
 
 
@@ -2587,8 +2589,9 @@ def render_tva_principal(sheet, fill_w=None) -> "Image":
     page 1's region and grand totals, to the rupee."""
     asof = sheet["asof"]
     rows = sheet["rows"]
-    header = [h for h, _ in TVA_PRIN_COLS]
-    aligns = [a for _, a in TVA_PRIN_COLS]
+    _cols = _tva_cols(TVA_PRIN_COLS)
+    header = [h for h, _ in _cols]
+    aligns = [a for _, a in _cols]
 
     def pct(a, b):
         return f"{a / b * 100:,.1f}" if (a is not None and b) else ""
@@ -2601,7 +2604,7 @@ def render_tva_principal(sheet, fill_w=None) -> "Image":
                 _money(r["ytd_target"]), _money(r["ytd"]), pct(r["ytd"], r["ytd_target"]),
                 _money(r.get("ytd_ly")), _tva_gd(r, "ytd"),
                 _money(r["year_target"]), pct(r["ytd"], r["year_target"]),
-                _money(r.get("ytd_ly_total"))]
+                _money(r.get("ytd_ly_total")), _money(r.get("ttm"))]
 
     groups = {}
     for r in rows:

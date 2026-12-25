@@ -82,10 +82,10 @@ def test_projected_mtd_is_the_snapshots_rule():
 
 def test_ly_totals_are_last_years_whole_month_and_year():
     """22 Dec 2026 (Manav): LY TOTAL MTD just before TTM/PROJECTED MTD, LY TOTAL YTD just before the year-end column
-    (last on the parent page, which has none). Whole periods; no last year = blank, never 0; totals = sum of rows."""
+    (on the parent page too, since 25 Dec). Whole periods; no last year = blank, never 0; totals = sum of rows."""
     heads = [h for h, _ in R._tva_cols()]
     assert heads[-2] == "LY TOTAL YTD" and heads[-1] in ("TTM SALES", "TTM/PROJECTED")
-    assert R.TVA_PRIN_COLS[-1][0] == "LY TOTAL YTD"
+    assert [h for h, _ in R._tva_cols(R.TVA_PRIN_COLS)][-2:] == heads[-2:]
     asof, fy = pd.Timestamp("2026-12-21"), pd.Timestamp("2026-04-01")
     ts = pd.Timestamp
     east = pd.DataFrame([(ts(d), 1, s, "East & NE") for d, s in (
@@ -124,3 +124,27 @@ def test_exec_snapshot_ly_total_is_the_tables_own_total():
     assert vfl == [130.0, 100.0, 30.0, 1307.0, 1007.0, 300.0]                       # Turtle left out
     for keep in (None, R.is_vfl):                                                   # and it draws, every row as wide as the head
         assert R.render_tva_exec(sheet, keep, fill_w=3000).width == 3000
+
+
+def test_parent_page_ends_with_page_1s_ttm_and_ties_to_it(monkeypatch):
+    """25 Dec 2026 (Manav): TTM as the LAST column of the parent company page = the figure that ends page 1's table.
+    Same heading, same stores' `ttm`; region totals and G. TOTAL are printed identically on both pages."""
+    rows = [{**r, "ttm": t, "region": g, "mtd_proj": 1.0} for r, t, g in
+            zip(_rows() + _rows()[:1], (1234567.4, 7654321.3, None, 500.4), ("East & NE", "East & NE", "South", "South"))]
+    sheet = {"rows": rows, "asof": pd.Timestamp("2026-12-24"), "principal_read": True, "months": ["Apr", "Dec"]}
+    seen = []
+
+    def grab(header, grid, **k):
+        seen.append((header, [[c["text"] if isinstance(c, dict) else c for c in cells] for cells, _h in grid]))
+        return None
+    monkeypatch.setattr(R, "_draw_grid", grab)
+    monkeypatch.setattr(R, "_cells", lambda values, *a, **k: [v[0] if isinstance(v, tuple) else v for v in values])
+    R.render_target_vs_ach(sheet)
+    R.render_tva_principal(sheet)
+    (h1, g1), (h2, g2) = seen
+    assert h1[-1] == h2[-1] and h1[-1] in ("TTM SALES", "TTM/PROJECTED")
+    assert h2[-2] == "LY TOTAL YTD" and h2.count("TTM/PROJECTED MTD") == 1
+    assert all(len(r) == len(h2) for r in g2)
+    last = lambda g: {r[0]: r[-1] for r in g if r[0] in ("EAST & NE TOTAL", "SOUTH TOTAL", "G. TOTAL")}
+    assert len(last(g1)) == 3 and last(g1) == last(g2)
+    assert {r[0]: r[-1] for r in g2}["VFL"] == R._money(1234567.4 + 500.4)
