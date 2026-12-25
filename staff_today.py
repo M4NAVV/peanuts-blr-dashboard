@@ -70,8 +70,10 @@ def clean(d) -> dict:
         if not isinstance(s, dict) or not str(s.get("name") or "").strip():
             raise FeedDown("Peanuts HR sent a store without a name.")
         name, look = str(s["name"]).strip()[:40], s.get("look")
+        if not isinstance(look, str):            # "late" | "not_in" | "" (agreed 25 Dec). A flag only: its words are never drawn
+            raise FeedDown(f"Peanuts HR sent something this card can't read ({name}: look).")
         out["stores"].append({"name": name, **{k: _count(s, k, name) for k in ("in", "rostered", "late", "not_in")},
-                              "look": look.strip()[:60] if isinstance(look, str) else bool(look)})
+                              "look": bool(look)})
     return out
 
 
@@ -154,20 +156,21 @@ def card(d: dict, now: dt.datetime | None = None) -> str:
         ("In", d["in"], f"of {d['rostered']} due today", ""),
         ("Late", d["late"], "came in after their start time", " bad" if d["late"] else ""),
         ("Not yet in", d["not_in"], "due today, no punch yet", " bad" if d["not_in"] else ""),
-        ("Week off", d["week_off"], "not counted as due", "")))
+        ("Off today", d["week_off"], "week off, leave or holiday", "")))
     look = [s for s in d["stores"] if s["look"]]
+    one = e(d["stores"][0]["name"]) if len(d["stores"]) == 1 else ""       # the pilot: never call one store OVERALL
+    who = f"{one} doesn't need a look." if one else f'None of the {len(d["stores"])} stores needs a look.'
     if not d["stores"]:
         body = '<div class="soft">No store has sent a count yet today. The first punches usually land around 10:00.</div>'
     elif not look:
-        body = f'<div style="margin-top:8px"><span class="chip ok">All fine</span> None of the {len(d["stores"])} stores needs a look.</div>'
+        body = f'<div style="margin-top:8px"><span class="chip ok">All fine</span> {who}</div>'
     else:
         body = ("<table><tr><th>Store</th><th>In</th><th>Late</th><th>Not yet in</th></tr>" + "".join(
-            f'<tr><td>{e(s["name"])}' + (f'<div class="soft">{e(s["look"])}</div>' if isinstance(s["look"], str) else "") +
-            f'</td><td style="white-space:nowrap">{s["in"]} of {s["rostered"]}</td><td>{s["late"]}</td><td>{s["not_in"]}</td></tr>' for s in look) + "</table>")
+            f'<tr><td>{e(s["name"])}</td><td style="white-space:nowrap">{s["in"]} of {s["rostered"]}</td><td>{s["late"]}</td><td>{s["not_in"]}</td></tr>' for s in look) + "</table>")
     n, some = d["needs_you"], f' · {len(look)} of {len(d["stores"])}' if look else ""
     hr = (f'<span class="chip">Waiting</span> {n} HR decision{"" if n == 1 else "s"} to make' if n
           else '<span class="chip ok">Clear</span> No HR decisions waiting')
-    return (CSS + f'<div class="stf"><div class="top"><div class="t">Staff today</div><div class="soft">OVERALL · {_when(d["as_of"], now)}</div></div>'
+    return (CSS + f'<div class="stf"><div class="top"><div class="t">Staff today</div><div class="soft">{one + " only so far" if one else "OVERALL"} · {_when(d["as_of"], now)}</div></div>'
             f'{old}<div class="g"{gap}>{kp}</div>'
             f'<div class="box"><div class="h">Stores that need a look{some}</div>{body}</div>'
             f'<div class="box row"><div>{hr}</div>{BUTTON}</div></div>')

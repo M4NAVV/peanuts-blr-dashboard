@@ -15,9 +15,9 @@ import staff_today as S
 
 NOW = dt.datetime(2026, 12, 25, 16, 12, tzinfo=S.IST)
 FEED = {"as_of": "2026-12-25T16:10:00+05:30", "in": 142, "rostered": 151, "late": 6, "not_in": 9, "week_off": 21, "needs_you": 3,
-        "stores": [{"name": "Grand", "in": 14, "rostered": 18, "late": 2, "not_in": 4, "look": True},
-                   {"name": "Sevok Road <b>", "in": 3, "rostered": 5, "late": 0, "not_in": 2, "look": "Nobody in till 11:00"},
-                   {"name": "Jayanagar", "in": 12, "rostered": 12, "late": 0, "not_in": 0, "look": False}]}
+        "stores": [{"name": "Grand", "in": 14, "rostered": 18, "late": 2, "not_in": 4, "look": "late"},
+                   {"name": "Sevok Road <b>", "in": 3, "rostered": 5, "late": 0, "not_in": 2, "look": "not_in"},
+                   {"name": "Jayanagar", "in": 12, "rostered": 12, "late": 0, "not_in": 0, "look": ""}]}
 SECRET, CODE = "stub-secret", "correct horse"
 
 
@@ -61,9 +61,9 @@ def hr(monkeypatch):
 def test_the_signed_call_and_the_card(hr):
     page = S.card(S.fetch(), NOW)
     for words in ("OVERALL · As of 16:10 today", ">142<", "of 151 due today", ">21<", "Stores that need a look · 2 of 3",
-                  "14 of 18", "Nobody in till 11:00", "3 HR decisions to make", S.CONSOLE):
+                  "14 of 18", "week off, leave or holiday", "3 HR decisions to make", S.CONSOLE):
         assert words in page, words
-    assert "Jayanagar" not in page and "<b>" not in page          # fine stores aren't listed; names are escaped
+    assert "Jayanagar" not in page and "<b>" not in page and "not_in" not in page          # fine stores aren't listed; names are escaped
 
 
 def test_nothing_but_the_agreed_fields_is_ever_drawn(hr):
@@ -99,8 +99,21 @@ def test_old_counts_say_so_and_quiet_days_read_well():
     assert "Old counts" not in S.card(d, NOW) and "0 h 50 min old" in S.card(d, NOW + dt.timedelta(minutes=48))
     assert "As of 25 Dec 2026, 16:10" in S.card(d, NOW + dt.timedelta(days=1))
     calm = S.card({**d, "needs_you": 0, "stores": [d["stores"][2]]}, NOW)
-    assert "None of the 1 stores needs a look" in calm and "No HR decisions waiting" in calm
+    assert "Jayanagar doesn't need a look" in calm and "No HR decisions waiting" in calm
     assert "No store has sent a count yet" in S.card({**d, "stores": []}, NOW)
+
+
+def test_the_pilot_shows_one_store_and_never_calls_it_overall():
+    one = {"name": "Head Office", "in": 9, "rostered": 12, "late": 2, "not_in": 3, "look": "late"}
+    page = S.card(S.clean({**FEED, "in": 9, "rostered": 12, "late": 2, "not_in": 3, "week_off": 2, "stores": [one]}), NOW)
+    assert "Head Office only so far · As of 16:10 today" in page and "OVERALL" not in page and "1 of 1" in page
+    assert "OVERALL" in S.card(S.clean(FEED), NOW)
+
+
+@pytest.mark.parametrize("look", [True, None, 1])
+def test_a_look_of_the_wrong_kind_is_refused(look):
+    with pytest.raises(S.FeedDown, match="look"):
+        S.clean({**FEED, "stores": [{**FEED["stores"][0], "look": look}]})
 
 
 def test_the_passcode(monkeypatch):
