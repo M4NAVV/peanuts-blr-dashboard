@@ -654,7 +654,8 @@ def _cr(x) -> str:
 
 # ★ 6 Nov 2026 (Manav: "make excel builder the landing page for both VFL and portfolio"): first in the list = where
 # the page opens (pf_active_nav starts at _PF_TABS[0]); the VFL list below does the same.
-_PF_TABS = ["🧮 Excel Builder", "📈 MW Data", "🧾 GD Sheet", "🏷️ Brand-wise GD", "🗺️ Loc-wise GD",
+# ★ 25 Dec 2026: "Staff today" (staff_today.py) is on the page only once its Space secret exists.
+_PF_TABS = ["🧮 Excel Builder", *([__import__("staff_today").LABEL] if __import__("staff_today").on() else []), "📈 MW Data", "🧾 GD Sheet", "🏷️ Brand-wise GD", "🗺️ Loc-wise GD",
             "📐 Average", "📊 Executive", "📋 MTD / YTD Report", "📉 Degrowth",
             "🎯 Day Targets", "🥧 Contribution", "📆 Weekday vs Weekend",
             "🏙️ City-wise G/D", "🏬 Stores",
@@ -908,6 +909,10 @@ def render_portfolio():
     if nav == "📣 Socials":
         import socials_tab
         socials_tab.render()
+        return
+
+    if nav == __import__("staff_today").LABEL:       # its own feed (Peanuts HR), behind its own passcode
+        __import__("staff_today").render()
         return
 
     if pf.empty:
