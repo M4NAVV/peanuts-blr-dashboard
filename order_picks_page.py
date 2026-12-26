@@ -16,9 +16,9 @@ TOP = 5
 BEST_BAND, AGAIN_BAND = (205, 226, 245), (255, 226, 130)
 GREY = (96, 104, 110)
 PX, SMALL, HEAD, PAD = 38, 31, 30, 16
-BEST = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "ORDER ONE OF EACH", 480, "l"), ("n", "PCS", 110, "r"),
+BEST = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "ORDER ONE OF EACH", 520, "l"), ("n", "PCS", 110, "r"),
         ("why", "WHY", 0, "l"), ("vfl", "VFL LAST SENT IT\nTO OUR STORES", 360, "l"))                    # 0 = the rest
-AGAIN = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "SIZE AND BARCODE", 480, "l"), ("n", "PCS", 110, "r"),
+AGAIN = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "SIZE AND BARCODE", 520, "l"), ("n", "PCS", 110, "r"),
          ("why", "WHY", 0, "l"), ("vfl", "VFL LAST SENT IT\nTO OUR STORES", 360, "l"))
 
 

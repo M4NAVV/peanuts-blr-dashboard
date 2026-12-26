@@ -44,6 +44,13 @@ def test_a_size_is_never_split_and_a_store_not_in_the_file_has_no_page():
     d, f = ImageDraw.Draw(Image.new("RGB", (8, 8))), A4._ft(P.PX)[0]
     cell = P._rows([_best(1, bars={"10 NO.": "8905955535022", "8 NO.": "8905955535023"})], True)[0]["size"]
     assert [t for t, _ in cell] == ["10\u00a0NO. · 8905955535022", "8\u00a0NO. · 8905955535023", "9\u00a0NO."]
-    assert all(len(P._wrap(d, t, f, 480 - 2 * P.PAD)) == 1 for t, _ in cell)          # each size and its barcode on one line
+    assert all(len(P._wrap(d, t, f, 520 - 2 * P.PAD)) == 1 for t, _ in cell)          # each size and its barcode on one line
     assert P._rows([_best(1, sizes=[], bar="8905100326642")], True)[0]["size"] == [("One piece", True), ("8905100326642", False)]
     assert P.pages(_rec([], []), 107) == []
+
+
+def test_one_size_and_its_barcode_stay_on_one_line():
+    d, f = ImageDraw.Draw(Image.new("RGB", (8, 8))), A4._ft(P.PX)[0]
+    width = dict((k, w) for k, _, w, _ in P.BEST)["size"] - 2 * P.PAD
+    for t, _ in P._rows([_best(1, sizes=["ONE SIZE", "XXXL"], bars={"ONE SIZE": "8905100698466", "XXXL": "8903035117755"})], True)[0]["size"]:
+        assert len(P._wrap(d, t, f, width)) == 1
