@@ -42,6 +42,8 @@ def test_an_empty_list_says_nothing_this_week(monkeypatch, best, again):
 
 def test_a_size_is_never_split_and_a_store_not_in_the_file_has_no_page():
     d, f = ImageDraw.Draw(Image.new("RGB", (8, 8))), A4._ft(P.PX)[0]
-    size = P._rows([_best(1)], True)[0]["size"][0][0]
-    assert all(ln.strip(" ·").endswith("NO.") for ln in P._wrap(d, size, f, 368))
+    cell = P._rows([_best(1, bars={"10 NO.": "8905955535022", "8 NO.": "8905955535023"})], True)[0]["size"]
+    assert [t for t, _ in cell] == ["10\u00a0NO. · 8905955535022", "8\u00a0NO. · 8905955535023", "9\u00a0NO."]
+    assert all(len(P._wrap(d, t, f, 480 - 2 * P.PAD)) == 1 for t, _ in cell)          # each size and its barcode on one line
+    assert P._rows([_best(1, sizes=[], bar="8905100326642")], True)[0]["size"] == [("One piece", True), ("8905100326642", False)]
     assert P.pages(_rec([], []), 107) == []

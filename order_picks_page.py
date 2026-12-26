@@ -16,9 +16,9 @@ TOP = 5
 BEST_BAND, AGAIN_BAND = (205, 226, 245), (255, 226, 130)
 GREY = (96, 104, 110)
 PX, SMALL, HEAD, PAD = 38, 31, 30, 16
-BEST = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "SIZES TO ORDER", 400, "l"), ("n", "PCS", 110, "r"),
+BEST = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "ORDER ONE OF EACH", 480, "l"), ("n", "PCS", 110, "r"),
         ("why", "WHY", 0, "l"), ("vfl", "VFL LAST SENT IT\nTO OUR STORES", 360, "l"))                    # 0 = the rest
-AGAIN = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "SIZE AND BARCODE", 400, "l"), ("n", "PCS", 110, "r"),
+AGAIN = (("i", "#", 70, "r"), ("piece", "DESIGN", 520, "l"), ("size", "SIZE AND BARCODE", 480, "l"), ("n", "PCS", 110, "r"),
          ("why", "WHY", 0, "l"), ("vfl", "VFL LAST SENT IT\nTO OUR STORES", 360, "l"))
 
 
@@ -48,12 +48,12 @@ def _wrap(d, text, font, width):
     return out + [line] if line or not out else out
 
 
-def _table(rows, spec, W):
+def _table(rows, spec, W, px=PX):
     """Each cell is a list of (text, big?) — a big line and, under it, a small grey one."""
     from PIL import Image, ImageDraw
     import snapshots_a4 as A4
-    big, bold = A4._ft(PX)
-    small, _ = A4._ft(SMALL)
+    big, bold = A4._ft(px)
+    small, _ = A4._ft(min(SMALL, px))
     _, hb = A4._ft(HEAD)
     m = ImageDraw.Draw(Image.new("RGB", (8, 8)))
     cols = [(k, h, w or W - sum(c[2] for c in spec), al) for k, h, w, al in spec]
@@ -95,7 +95,11 @@ def _rows(ts, best):
     out = []
     for i, t in enumerate(ts[:TOP], 1):
         if best:
-            size = [(" · ".join(str(z).replace(" ", "\u00a0") for z in t["sizes"]), True), ("one of each", False)] if t.get("sizes") else [("One piece", True)]
+            bars, sizes = t.get("bars") or {}, t.get("sizes") or []
+            if sizes:                                  # one line a size: the size, then the barcode a manager orders by
+                size = [(str(z).replace(" ", "\u00a0") + (f" · {bars[z]}" if bars.get(z) else ""), True) for z in sizes]
+            else:
+                size = [("One piece", True)] + ([(str(t["bar"]), False)] if t.get("bar") else [])
             why = [(t["why"], True)]
         else:
             size = [(t.get("size") or "–", True)] + ([(str(t["bar"]), False)] if t.get("bar") else [])
@@ -119,22 +123,25 @@ def pages(rec, code):
     def words(text, px):
         return A4._text_block(W, [(text, A4._ft(px)[0], A4.INK)], gap=6)
 
-    def part(title, colour, ts, best, ask):
+    def part(title, colour, ts, best, ask, px):
         ts = (ts or [])[:TOP]
         n = int(sum(float(t["qty"]) for t in ts))
         head = SA.band(W, colour, f"{title} — {n:,} pc{'' if n == 1 else 's'}")
         if not ts:
             return [A4._stack([head, words("Nothing this week.", 34)], gap=14)]
-        return [A4._stack([head, words(ask, 34), _table(_rows(ts, best), BEST if best else AGAIN, W)], gap=14)]
+        return [A4._stack([head, words(ask, 34), _table(_rows(ts, best), BEST if best else AGAIN, W, px)], gap=14)]
 
-    blocks = [A4._heading(W, f"{st['store']}: what to order this week",
-                          f"stock as of the {pd.Timestamp(st.get('as_of') or rec['as_of']):%a %d %b} close"
-                          + (f" · new lists on {pd.Timestamp(rec['next_refresh']):%a %d %b}" if rec.get("next_refresh") else ""))]
-    blocks += part("Bestsellers you don't have", BEST_BAND, st.get("best"), True,
-                   "These sell well in our other stores in your region and you have none. Order the sizes shown.")
-    blocks += part("Sold out here, order again", AGAIN_BAND, st.get("reorder"), False,
-                   "You sold these steadily and have none left. They are also on your Monday order page: order them once, not twice.")
-    blocks.append(A4._stack([words(t, 32) for t in (rec.get("orderable_note"), rec.get("window_text")) if t], gap=12))
+    for px in (PX, 34, 30):                            # unusually long lines: smaller letters, never a cut line
+        blocks = [A4._heading(W, f"{st['store']}: what to order this week",
+                              f"stock as of the {pd.Timestamp(st.get('as_of') or rec['as_of']):%a %d %b} close"
+                              + (f" · new lists on {pd.Timestamp(rec['next_refresh']):%a %d %b}" if rec.get("next_refresh") else ""))]
+        blocks += part("Bestsellers you don't have", BEST_BAND, st.get("best"), True,
+                       "These are selling well in your region and you have none left or never had them. Order the sizes shown.", px)
+        blocks += part("Sold out here, order again", AGAIN_BAND, st.get("reorder"), False,
+                       "You sold these steadily and have none left. They are also on your Monday order page: order them once, not twice.", px)
+        blocks.append(A4._stack([words(t, 32) for t in (rec.get("orderable_note"), rec.get("window_text")) if t], gap=12))
+        if sum(b.height + 56 for b in blocks) - 56 <= A4.PAGE_H - 2 * M:
+            break
     pg, y = Image.new("RGB", (A4.PAGE_W, A4.PAGE_H), "white"), M
     for b in blocks:
         if y + b.height > A4.PAGE_H - M:
