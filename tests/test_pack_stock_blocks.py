@@ -120,3 +120,27 @@ def test_a_file_without_the_sansar_list_keeps_send_back_to_vfl(monkeypatch):
     _, seen = _bands(monkeypatch, {})
     heads = [h for h, _ in seen]
     assert "Send back to VFL — 2 pcs" in heads and not [h for h in heads if "SANSAR" in h or "accepted" in h]
+
+
+def _lines(monkeypatch, st):
+    said = []
+    real = SA._line
+    monkeypatch.setattr(SA, "_line", lambda W, t: said.append(t) or real(W, t))
+    got, _ = _bands(monkeypatch, st)
+    return got, [t for t in said if t.startswith("Listed earlier")]
+
+
+def test_pieces_listed_earlier_are_said_in_one_line(monkeypatch):
+    """★ 26 Dec 2026 (Merch): with today's list and with none; never worded as if the store had raised them all."""
+    want = ["Listed earlier, not yet accepted by VFL: 1,150 pcs. Any you have not raised come back after 10 days."]
+    for rows in (_gr(50), []):
+        got, said = _lines(monkeypatch, {"sansar": rows, "sansar_wait": 10, "sansar_pack": [], "track": {"raised_wait": 1150.0}})
+        assert got and said == want
+
+
+def test_no_line_and_the_same_page_when_nothing_is_resting(monkeypatch):
+    base = {"sansar": _gr(5), "sansar_wait": 10, "sansar_pack": []}
+    plain, _ = _bands(monkeypatch, base)
+    for track in ({"raised_wait": 0}, {"raised_wait": None}, {}, None):
+        got, said = _lines(monkeypatch, {**base, "track": track})
+        assert not said and [p.tobytes() for p in got] == [p.tobytes() for p in plain]

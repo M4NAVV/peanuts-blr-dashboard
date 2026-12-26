@@ -394,9 +394,16 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     # ★ 24 Dec 2026 (#192 + #193, Manav): from the 25 Dec pack a store raises its own VFL returns in SANSAR — "Raise a GR in
     # SANSAR", then "Pack for VFL — accepted". A record WITHOUT the "sansar" key keeps the old "Send back to VFL" block:
     # its kind-1 returns must never drop off the page unseen.
+    resting = ""
     if "sansar" in st:
         S_ = [I_, P_, B_, ("days", "rtext", "DAYS IN STORE"), N_, WHY_]
         wait = int(st.get("sansar_wait") or 0)
+        # ★ 26 Dec 2026 (Merch, #211 fresh 50 a day): pieces listed before rest up to 10 days unless VFL accepts them, and
+        # are in neither today's list nor the waiting count. We cannot see which of them a store really raised.
+        rested = int((st.get("track") or {}).get("raised_wait") or 0)
+        if rested:
+            resting = (f"Listed earlier, not yet accepted by VFL: {rested:,} pcs. Any you have not raised come back after "
+                       "10 days.")
         vfl_back = [("Raise a GR in SANSAR", BAND["ret"], st.get("sansar") or [], S_,
                      "Raise a GR in SANSAR for these today (50 pieces a day at most, defective first). Once VFL accepts it, the "
                      "piece moves to 'Pack for VFL' below." + (f" Waiting for the next days: {wait:,} pcs." if wait else "")),
@@ -416,11 +423,14 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     for title, col, ts, spec, what in blocks:
         n = int(sum(float(t.get("pcs", t.get("n", 0))) for t in ts))
         head = band(W, col, f"{title} — {n:,} pcs", what if ts else "")   # an empty block: just "Nothing today"
+        note = [_line(W, resting)] if resting and title.startswith("Raise a GR") else []
+        if note and ts:
+            head = A4._stack([head, *note], gap=4)
         if not ts:
             empty = "Nothing today"
             if title.startswith("Pack for our stores"):
                 empty = "Nothing today. Moves to our stores come here once the back office raises the GRT."
-            out.append(([A4._stack([head, _line(W, empty)], gap=8)], title))
+            out.append(([A4._stack([head, _line(W, empty), *note], gap=8)], title))
             continue
         rows = [dict(r, i=i) for i, r in enumerate(ts, 1)] if title.startswith(("Raise a GR", "Pack for VFL")) else rows_of(ts)
         out.append(("flow", head, spec, rows, title, band(W, col, f"{title} (continued)", "")))
