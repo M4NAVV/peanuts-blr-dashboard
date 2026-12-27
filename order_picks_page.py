@@ -149,3 +149,23 @@ def pages(rec, code):
         pg.paste(b, (M, y))
         y += b.height + 56
     return [pg]
+
+
+FIRST_PACK = "2027-01-04"   # ★ 27 Dec 2026 (#215): Monday packs only, the first on Mon 4 Jan (Sunday 3 Jan close's file)
+
+
+def pack_pages(rec, code, asof):
+    """The manager pack's call (#215, Manav 27 Dec 2026): [the page] in the pack that lands on a Monday from 4 Jan, else [].
+    ORDER_PICKS_FORCE=1 draws it on any day (a no-send check build). A file that could not be read, or that is not
+    the close the pack is built on (a stale week's lists), raises — the pack names it as missing, never a silent gap."""
+    import os
+    import stock_actions_pages as SA
+    force = os.environ.get("ORDER_PICKS_FORCE", "").strip() == "1"
+    day = pd.Timestamp(asof).normalize()
+    if not force and (not SA.is_monday_pack(day) or day + pd.Timedelta(days=1) < pd.Timestamp(FIRST_PACK)):
+        return []
+    if isinstance(rec, Exception) or not rec:
+        raise RuntimeError(f"order page: file not read ({rec})")
+    if pd.Timestamp(rec.get("as_of") or rec.get("day")).normalize() != day:
+        raise RuntimeError(f"order page: newest file is for {rec.get('as_of') or rec.get('day')}, not the {day:%d %b} close")
+    return pages(rec, code)

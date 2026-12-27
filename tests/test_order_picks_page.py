@@ -54,3 +54,21 @@ def test_one_size_and_its_barcode_stay_on_one_line():
     width = dict((k, w) for k, _, w, _ in P.BEST)["size"] - 2 * P.PAD
     for t, _ in P._rows([_best(1, sizes=["ONE SIZE", "XXXL"], bars={"ONE SIZE": "8905100698466", "XXXL": "8903035117755"})], True)[0]["size"]:
         assert len(P._wrap(d, t, f, width)) == 1
+
+
+def test_pack_pages_monday_only_from_4_jan(monkeypatch):
+    import order_picks_page as O
+    monkeypatch.delenv("ORDER_PICKS_FORCE", raising=False)
+    monkeypatch.delenv("STOCK_MONDAY", raising=False)
+    calls = []
+    monkeypatch.setattr(O, "pages", lambda rec, code: calls.append(code) or ["page"])
+    rec = {"as_of": "2027-01-03", "stores": {"112": {}}}
+    assert O.pack_pages(rec, 112, "2027-01-02") == []                 # Saturday close -> Sunday pack: no page
+    assert O.pack_pages({"as_of": "2026-12-27"}, 112, "2026-12-27") == []   # Mon 28 Dec: before the first pack
+    assert O.pack_pages(rec, 112, "2027-01-03") == ["page"]          # Mon 4 Jan
+    with pytest.raises(RuntimeError):
+        O.pack_pages({"as_of": "2026-12-27"}, 112, "2027-01-03")      # last week's file: named, not drawn
+    with pytest.raises(RuntimeError):
+        O.pack_pages(RuntimeError("no file"), 112, "2027-01-03")
+    monkeypatch.setenv("ORDER_PICKS_FORCE", "1")
+    assert O.pack_pages({"as_of": "2026-12-27"}, 112, "2026-12-27") == ["page"]
