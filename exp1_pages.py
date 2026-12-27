@@ -91,7 +91,8 @@ def pages(rec, code, show_order=True):
     o = st.get("order") or {}
     if show_order and o.get("lines"):
         n = int(sum(int(t.get("qty") or 1) for t in o["lines"]))
-        part = f" · day {o['day_n']} of {o['days']}" if o.get("day_n") and o.get("days") else ""
+        dn, dd = o.get("day_n"), o.get("days")      # Merch 27 Dec: a store can run past the last day → "day 18", no "of 15"
+        part = (f" · day {dn} of {dd}" if dd and dn <= dd else f" · day {dn}") if dn else ""
         blocks += [SA.band(W, ORDER_BAND, f"Raise these POS orders today (URGENT) — {n:,} pc{'' if n == 1 else 's'}{part}"),
                    words(f"Today, {_day(o['raise_on'])}: raise an URGENT POS order for every line below, the pieces shown. "
                          "These are sizes you sell and have run out of. Raise only what is printed; more come on the next days' lists. "
