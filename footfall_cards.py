@@ -81,3 +81,36 @@ def card_hours(d, store_name):
                    f"{store_name} — hour by hour", ("Day", f"{pd.Timestamp(day):%d.%m.%Y}"), [],
                    HC.grid(cols, rows), "Customers by the hour they walked in · bills by the hour on the bill · a bill can "
                    "fall in the hour after the customer walked in, so one hour's conversion can read high", WIDTH)
+
+
+def pack_images(asof, rec=None):
+    """★ 27 Dec 2026 (#220): the directors' pack pictures from the newest footfall_<day>.json (peanuts-data nightly
+    export of footfall_report.data per store; the pack has no database). → [(file name, PNG bytes, variant)].
+    [] when no file exists yet; a file older than two days before the pack's as-of raises (never yesterday's card
+    passed off as today's)."""
+    import datetime as dt
+    import house_card as HC
+    import stock_actions_pages as SA
+    rec = SA.load("footfall_") if rec is None else rec
+    if isinstance(rec, Exception):
+        if "no stock actions file yet" in str(rec):
+            return []
+        raise RuntimeError(f"footfall file not read: {rec}")
+    day = pd.Timestamp(rec.get("day")).normalize()
+    if day < pd.Timestamp(asof).normalize() - pd.Timedelta(days=2):
+        raise RuntimeError(f"newest footfall file is for {day:%d %b}, too old for the {pd.Timestamp(asof):%d %b} pack")
+    out = []
+    for code, d in sorted((rec.get("stores") or {}).items()):
+        for r in d.get("days") or []:
+            r["day"] = dt.date.fromisoformat(str(r["day"])[:10])
+        name = d.get("store_name") or {"112": "Jayanagar"}.get(str(code), str(code))
+        for kind, fn in (("days", card_days), ("hours", card_hours)):
+            html = fn(d, name)
+            if not html:
+                continue
+            for im in HC.images([html], WIDTH):
+                import io
+                b = io.BytesIO()
+                im.save(b, "PNG")
+                out.append((f"{pd.Timestamp(asof):%Y-%m-%d}_footfall_{code}_{kind}.png", b.getvalue(), f"{code}-{kind}"))
+    return out

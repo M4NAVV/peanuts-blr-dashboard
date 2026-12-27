@@ -29,3 +29,14 @@ def test_kammy_days_are_labelled_camera_counts_without_a_scale():
     assert "camera counts" in html and "Camera counts (Kammy)" in html and "×" not in html.split("Camera counts")[1][:60]
     assert "Full day" in html and "Not final yet" in html and "not yet checked against a hand count" in html
     assert "camera counts" in F.card_hours(k, "Jayanagar")
+
+
+def test_pack_images_from_the_drive_file():
+    import json
+    rec = {"day": "2026-12-15", "stores": {"112": json.loads(json.dumps(D, default=str))}}
+    imgs = F.pack_images("2026-12-15", rec)
+    assert [v for _, _, v in imgs] == ["112-days", "112-hours"] and all(b[:4] == b"\x89PNG" for _, b, _ in imgs)
+    assert F.pack_images("2026-12-15", RuntimeError("no stock actions file yet")) == []
+    import pytest
+    with pytest.raises(RuntimeError):
+        F.pack_images("2026-12-27", rec)
