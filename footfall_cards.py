@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-D, WIDTH = "–", 1300
+D, WIDTH = "–", 1080          # ★ 27 Dec 2026: drawn at the WhatsApp width (crisp rule), was 1300
 
 
 def _n(v):
@@ -25,7 +25,9 @@ def _hr(h):
 
 
 def _cover(r):
-    if not r.get("video_hours"):
+    if not r.get("video_hours"):                 # Kammy's days carry no video hours: say whether the whole day was counted
+        if r.get("counter", "").startswith("Kammy"):
+            return "Full day" if r.get("complete") else "Not final yet"
         return D
     s = f"{float(r['video_hours']):.1f} h"
     return s + ("" if r.get("complete") else " · part day")
@@ -46,17 +48,22 @@ def card_days(d, store_name):
             tc += r["customers"]
             tb += r["bills"]
     rows.append({"kind": "grand", "vals": ["OVERALL TOTAL", _n(tc), _n(tb), _pct(100 * tb / tc if tc else None), ""]})
-    cols = [("Day", "l"), ("Customers", "r"), ("Bills", "r"), ("Conversion", "r"), ("Video counted", "r")]
+    cols = [("Day", "l"), ("Customers", "r"), ("Bills", "r"), ("Conversion", "r"), ("Counted" if d.get("source") == "Kammy" else "Video counted", "r")]
     top = days[0]
     busiest = max(d["hours"], key=lambda h: h["customers"], default=None) if d["hours"] else None
     tiles = [("Customers", _n(top["customers"])), ("Bills", _n(top.get("bills"))), ("Conversion", _pct(top["conversion"])),
              ("Busiest hour", f"{_hr(busiest['hour'])} · {busiest['customers']}" if busiest else D)]
-    return HC.card("Store Vision · footfall", f"{store_name} — who walked in, who bought",
-                   ("Newest day", f"{pd.Timestamp(top['day']):%d.%m.%Y}"), tiles, HC.grid(cols, rows),
-                   f"Customers = people counted walking in at the entrance camera, staff left out, × {d['scale']:g} (the "
-                   f"calibration from the hand counts) · bills from the till · conversion = bills ÷ customers, so a family of "
-                   f"four buying once is one bill in four · totals over the days with both counts and bills · part day = "
-                   f"some video was missing · directors only", WIDTH)
+    kam = d.get("source") == "Kammy"
+    note = (f"Camera counts (Kammy): people walking in at the entrance camera, staff and anyone back within 5 min left "
+            f"out · not yet checked against a hand count · bills from the till · conversion = bills ÷ customers, so a "
+            f"family of four buying once is one bill in four · totals over the days with both · not final yet = Kammy "
+            f"may still correct that day · directors only") if kam else (
+            f"Customers = people counted walking in at the entrance camera, staff left out, × {d['scale']:g} (the "
+            f"calibration from the hand counts) · bills from the till · conversion = bills ÷ customers, so a family of "
+            f"four buying once is one bill in four · totals over the days with both counts and bills · part day = "
+            f"some video was missing · directors only")
+    return HC.card("Store Vision · camera counts" if kam else "Store Vision · footfall", f"{store_name} — who walked in, who bought",
+                   ("Newest day", f"{pd.Timestamp(top['day']):%d.%m.%Y}"), tiles, HC.grid(cols, rows), note, WIDTH)
 
 
 def card_hours(d, store_name):
@@ -70,6 +77,7 @@ def card_hours(d, store_name):
     tc, tb = sum(h["customers"] for h in d["hours"]), sum(h["bills"] for h in d["hours"])
     rows.append({"kind": "grand", "vals": ["OVERALL TOTAL", _n(tc), _n(tb), _pct(100 * tb / tc if tc else None)]})
     cols = [("Hour", "l"), ("Customers", "r"), ("Bills", "r"), ("Conversion", "r")]
-    return HC.card("Store Vision · footfall", f"{store_name} — hour by hour", ("Day", f"{pd.Timestamp(day):%d.%m.%Y}"), [],
+    return HC.card("Store Vision · camera counts" if d.get("source") == "Kammy" else "Store Vision · footfall",
+                   f"{store_name} — hour by hour", ("Day", f"{pd.Timestamp(day):%d.%m.%Y}"), [],
                    HC.grid(cols, rows), "Customers by the hour they walked in · bills by the hour on the bill · a bill can "
                    "fall in the hour after the customer walked in, so one hour's conversion can read high", WIDTH)

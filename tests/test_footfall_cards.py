@@ -20,3 +20,12 @@ def test_days_card_has_overall_total_and_the_calibration_in_the_note():
 def test_hours_card_and_no_data_says_nothing():
     assert "6 pm–7 pm" in F.card_hours(D, "Jayanagar")
     assert F.card_days({"days": [], "hours": [], "scale": 1}, "x") is None
+
+
+def test_kammy_days_are_labelled_camera_counts_without_a_scale():
+    k = dict(D, scale=1.0, source="Kammy", days=[dict(r, video_hours=None, counter="Kammy dino · counted x · team -")
+                                                  for r in D["days"]])
+    html = F.card_days(k, "Jayanagar")
+    assert "camera counts" in html and "Camera counts (Kammy)" in html and "×" not in html.split("Camera counts")[1][:60]
+    assert "Full day" in html and "Not final yet" in html and "not yet checked against a hand count" in html
+    assert "camera counts" in F.card_hours(k, "Jayanagar")
