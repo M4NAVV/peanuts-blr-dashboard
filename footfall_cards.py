@@ -110,6 +110,9 @@ def pack_images(asof, rec=None):
                 continue
             for im in HC.images([html], WIDTH):
                 import io
+                from PIL import Image
+                if im.width > WIDTH:                   # drawn at 2x; sent at the WhatsApp width (Vision, 27 Dec)
+                    im = im.convert("RGB").resize((WIDTH, round(im.height * WIDTH / im.width)), Image.LANCZOS)
                 b = io.BytesIO()
                 im.save(b, "PNG")
                 out.append((f"{pd.Timestamp(asof):%Y-%m-%d}_footfall_{code}_{kind}.png", b.getvalue(), f"{code}-{kind}"))

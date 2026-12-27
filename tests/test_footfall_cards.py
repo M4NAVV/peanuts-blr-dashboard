@@ -36,6 +36,8 @@ def test_pack_images_from_the_drive_file():
     rec = {"day": "2026-12-15", "stores": {"112": json.loads(json.dumps(D, default=str))}}
     imgs = F.pack_images("2026-12-15", rec)
     assert [v for _, _, v in imgs] == ["112-days", "112-hours"] and all(b[:4] == b"\x89PNG" for _, b, _ in imgs)
+    from PIL import Image; import io
+    assert all(Image.open(io.BytesIO(b)).width == 1080 for _, b, _ in imgs)
     assert F.pack_images("2026-12-15", RuntimeError("no stock actions file yet")) == []
     import pytest
     with pytest.raises(RuntimeError):
