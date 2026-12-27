@@ -1,7 +1,8 @@
 """Experiment 1 (Merch, 27 Dec 2026, plan v4): two short lists per store in the manager pack, printed like SANSAR so staff
 key in only what is printed.
 
-  1 "Raise these POS orders today (URGENT)" — design, size, 1 pc; group A on Fri 1 Jan, group B on Fri 15 Jan only.
+  1 "Raise these POS orders today (URGENT)" — a daily share 1-15 Jan (fastest sizes first), then A's top-ups 16 Jan-5 Feb
+                                              (a test size that sold); B from 6 Feb (Manav 27 Dec 'Change').
   2 "Requests from VFL: REJECT / SEND"      — daily; only requests from the last 7 days (Ops 27 Dec 17:42), each with its
                                               date and the reason; older open requests are never shown as pending.
 
@@ -10,7 +11,8 @@ Merch's nightly file (exp1_<day>.json) picks; this module only draws. No rupees:
 
 File shape (one record, like order_picks):
 {"as_of": "2026-12-31", "stores": {"112": {"store": "Jayanagar",
-   "order": {"raise_on": "2027-01-01", "group": "A", "lines": [{"design", "size", "qty", "sold_90d", "coming": bool}]},
+   "order": {"raise_on": "2027-01-01", "group": "A", "day_n": 3, "days": 15,
+              "lines": [{"design", "size", "qty", "sold_90d", "coming": bool, "topup": bool}]},
    "requests": [{"request_no", "request_on", "design", "size", "bar", "qty", "do": "REJECT"|"SEND", "why"}]}}}
 """
 from __future__ import annotations
@@ -33,7 +35,8 @@ def _day(v):
 def order_rows(lines):
     out = []
     for i, t in enumerate(sorted(lines, key=lambda t: (str(t["design"]), str(t.get("size")))), 1):
-        why = [(f"Sold {int(t['sold_90d'])} here in 90 days, none of this size left", True)]
+        why = ([("Sold from the test: order it again today to keep the size in stock", True)] if t.get("topup") else
+               [(f"Sold {int(t['sold_90d'])} here in 90 days, none of this size left", True)])
         if t.get("coming"):
             why.append(("Already on its way to you: raise it anyway (the test needs it)", False))
         out.append({"i": [(str(i), True)], "piece": [(t["design"], True)],
@@ -88,9 +91,11 @@ def pages(rec, code, show_order=True):
     o = st.get("order") or {}
     if show_order and o.get("lines"):
         n = int(sum(int(t.get("qty") or 1) for t in o["lines"]))
-        blocks += [SA.band(W, ORDER_BAND, f"Raise these POS orders today (URGENT) — {n:,} pcs"),
-                   words(f"Today, {_day(o['raise_on'])}: raise one URGENT POS order for every line below, one piece each. "
-                         "These are sizes you sell and have run out of. Raise only what is printed.")]
+        part = f" · day {o['day_n']} of {o['days']}" if o.get("day_n") and o.get("days") else ""
+        blocks += [SA.band(W, ORDER_BAND, f"Raise these POS orders today (URGENT) — {n:,} pc{'' if n == 1 else 's'}{part}"),
+                   words(f"Today, {_day(o['raise_on'])}: raise an URGENT POS order for every line below, the pieces shown. "
+                         "These are sizes you sell and have run out of. Raise only what is printed; more come on the next days' lists. "
+                         "Do not send these pieces back or move them till 6 Feb.")]
         blocks += [("rows", order_rows(o["lines"]), ORDER)]
     rq = recent(st.get("requests"), as_of)
     rej = sum(r["do"] == "REJECT" for r in rq)
