@@ -35,11 +35,11 @@ def _day(v):
 def order_rows(lines):
     out = []
     for i, t in enumerate(sorted(lines, key=lambda t: (str(t["design"]), str(t.get("size")))), 1):
-        why = ([("Sold from the test: order it again today to keep the size in stock", True)] if t.get("topup") else
+        why = ([("Sold out: order it again today", True)] if t.get("topup") else
                [(f"Sold {int(t['sold_90d'])} here in 90 days, none of this size left", True)])
         if t.get("coming"):
-            why.append(("Already on its way to you: raise it anyway (the test needs it)", False))
-        out.append({"i": [(str(i), True)], "piece": [(t["design"], True)],
+            why.append(("Already on its way to you: raise it anyway", False))
+        out.append({"i": [(str(i), True)], "piece": [(t["design"], True)] + ([(str(t["colour"]).title(), False)] if t.get("colour") else []),
                     "size": [(str(t.get("size") or "–").replace(" ", "\u00a0"), True)],
                     "n": [(f"{int(t.get('qty') or 1)}", True)], "why": why})
     return out
@@ -104,7 +104,7 @@ def pages(rec, code, show_order=True):
                      "here; SEND lets it go. Older requests are not listed.")]
     blocks += [("rows", req_rows(rq), REQ)] if rq else [words("No requests from VFL in the last 7 days.")]
 
-    head = A4._heading(W, f"{st['store']}: POS orders and VFL requests", f"stock as of the {_day(as_of)} close · test pages")
+    head = A4._heading(W, f"{st['store']}: POS orders and VFL requests", f"stock as of the {_day(as_of)} close")
     room = A4.PAGE_H - 2 * M
     out, cur, y = [], [head], head.height + 40
 
