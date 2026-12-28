@@ -72,3 +72,30 @@ def test_pack_pages_monday_only_from_4_jan(monkeypatch):
         O.pack_pages(RuntimeError("no file"), 112, "2027-01-03")
     monkeypatch.setenv("ORDER_PICKS_FORCE", "1")
     assert O.pack_pages({"as_of": "2026-12-27"}, 112, "2026-12-27") == ["page"]
+
+
+def test_two_facts_and_monday_mark():
+    # ★ 28 Dec 2026 (Chief): weeks wording as two facts; rows on the Monday order carry a mark, no "order once" line
+    import order_picks_page as o
+    assert o._two_facts("Sold 4 here in 30 days, in 7 different weeks of the last 13. None left.") == \
+        "Sold 4 in the last 30 days. Sold in 7 of the last 13 weeks. None left."
+    assert o._two_facts("4 of our South stores sold 12 in 28 days.") == "4 of our South stores sold 12 in 28 days."
+    t = dict(design="X1", qty=2, why="Sold 4 here in 30 days, in 7 different weeks of the last 13. None left.")
+    assert o._rows([t], best=False)[0]["why"][0][0].startswith("Sold 4 in the last 30 days.")
+
+
+def test_row_says_why_fewer_pieces():
+    # ★ 28 Dec 2026 (Chief): qty < sold -> a grey reason in fixed words; no parts in the file -> nothing
+    import order_picks_page as o
+    assert o._why_fewer(dict(sold_recent=7, qty=2, base=4, cap=4, coming=2, coming_from="Commercial Street")) == \
+        "Capped at 4, 2 coming from Commercial Street"
+    assert o._why_fewer(dict(sold_recent=2, qty=1, base=1, sold2_rule=True)) == "Sold 2 orders 1"
+    assert o._why_fewer(dict(sold_recent=4, qty=3)) == ""
+    assert o._why_fewer(dict(sold_recent=3, qty=3, base=3)) == ""
+
+
+def test_assorted_colour_never_prints_asterisks():
+    import order_picks_page as o
+    r = o._rows([dict(design="ASCE100", name="ASCE100 ***** (assorted)", colour="*****", qty=4, why="x")], best=False)[0]
+    assert r["piece"][0] == ("ASCE100", True) and ("Assorted colours", False) in r["piece"]
+    assert not any("*" in t for t, _ in r["piece"])
