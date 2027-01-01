@@ -571,7 +571,7 @@ def cards_pendency(inp, asof, stores, days=7):
 # "these go to Arun, not back to the store") — a piece a store listed in SANSAR 21+ days ago that VFL has not accepted
 # and is still in the store. Merch's stock_tasks_<day>.json: stores[code]["sansar_backoffice"] = [{piece, bar, days, n,
 # why, listed_on, waited}]. Arun only (VFL 14 is directors/Arun); stores never see it. One summary card by store, then
-# every piece (report law: every row), 30 to a card.
+# every piece in an Excel sheet (report law: every row; ~1,000 new lines a day would be ~190 cards), oldest listed first.
 def _sb_rows(stock, code):
     st = ((stock or {}).get("stores") or {}).get(str(code)) or {}
     return st.get("sansar_backoffice") or []
@@ -620,8 +620,8 @@ def cards_sansar_backoffice(stock, asof, stores):
             rows += [{"kind": "band", "vals": [region.upper()]}] + lines + [{"kind": "sub", "vals": vals(sub, f"{region.upper()} TOTAL")[0]}]
             add(overall, sub)
     note = ("Pieces a store listed in SANSAR for VFL 21 or more days ago that VFL has not accepted, still in the store. "
-            "They no longer come back on the store's list: please take them up with VFL · waited = days since the store "
-            "last listed it · for Arun only; stores do not see this")
+            "They no longer come back on the store's list: please take them up with VFL · every piece is in the Excel "
+            "sheet sent with this report, oldest listed first · for Arun only; stores do not see this")
     cols = [("Store", "l"), ("Lines", "r"), ("Pieces", "r"), ("Oldest listed", "c"), ("Longest wait", "r")]
     if not rows:
         return [HC.card("SANSAR back office", "SANSAR: not accepted by VFL after 21 days", _when(asof),
@@ -632,28 +632,37 @@ def cards_sansar_backoffice(stock, asof, stores):
              ("Longest wait", D if overall.get("wait") is None else f"{int(overall['wait'])} days")]
     out = [HC.card("SANSAR back office", "SANSAR: not accepted by VFL after 21 days", _when(asof), tiles,
                    HC.grid(cols, rows, dense=True), note, WIDTH)]
-    pcols = [("Store", "L"), ("Piece", "L"), ("Barcode", "L"), ("Days in store", "r"), ("Listed", "c"), ("Waited", "r"),
-             ("Pcs", "r")]
-    plines = []
-    for region in REGIONS:
-        for code, name, reg in stores:
-            if reg != region:
-                continue
-            first = True
-            for x in sorted(_sb_rows(stock, code), key=lambda x: (str(x.get("listed_on") or ""), str(x.get("piece")))):
-                plines.append({"kind": "store", "red": set(), "vals": [
-                    name if first else "", x.get("piece") or D, x.get("bar") or D, str(x.get("days") or D),
-                    pd.Timestamp(x["listed_on"]).strftime("%d %b") if x.get("listed_on") else D,
-                    D if x.get("waited") is None else f"{int(x['waited'])}", _z(x.get("n"))]})
-                first = False
-    parts = [plines[i:i + LIST_ROWS] for i in range(0, len(plines), LIST_ROWS)]
-    for k, part in enumerate(parts, 1):
-        if k > 1 and not part[0]["vals"][0]:
-            prev = next(r["vals"][0] for r in reversed(plines[:plines.index(part[0])]) if r["vals"][0])
-            part[0] = dict(part[0], vals=[f"{prev} (contd.)"] + part[0]["vals"][1:])
-        out.append(HC.card("SANSAR back office", f"SANSAR: every piece waiting ({k} of {len(parts)})", _when(asof), [],
-                           HC.grid(pcols, part, dense=True), note, WIDTH))
     return out
+
+
+def sansar_backoffice_xlsx(stock, asof, stores):
+    """(file name, xlsx bytes) or None when nothing is waiting: every piece, oldest listed first, then store."""
+    import io
+    asof = pd.Timestamp(asof).date()
+    rows = []
+    for code, name, reg in stores:
+        for x in _sb_rows(stock, code):
+            rows.append({"Listed on": pd.Timestamp(x["listed_on"]).date() if x.get("listed_on") else None,
+                         "Waited (days)": x.get("waited"), "Region": reg, "Store": name, "Store code": code,
+                         "Piece (design · colour · size)": x.get("piece") or "", "Barcode": str(x.get("bar") or ""),
+                         "Days in store": str(x.get("days") or ""), "Pcs": float(x.get("n") or 0), "Why listed": x.get("why") or ""})
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    df = df.sort_values(["Listed on", "Region", "Store", "Piece (design · colour · size)"], na_position="last",
+                        key=lambda c: c.map(lambda v: REGIONS.index(v) if v in REGIONS else 9) if c.name == "Region" else c)
+    df.insert(0, "#", range(1, len(df) + 1))
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        df.to_excel(w, index=False, sheet_name="Waiting for VFL", startrow=1)
+        ws = w.sheets["Waiting for VFL"]
+        ws["A1"] = (f"SANSAR: not accepted by VFL after 21 days · as of {asof:%d %b %Y} · {len(df):,} lines, "
+                    f"{int(df['Pcs'].sum()):,} pcs · oldest listed first · for Arun only")
+        ws.freeze_panes = "A3"
+        for col, width in zip("ABCDEFGHIJK", (7, 12, 8, 10, 22, 7, 36, 16, 10, 6, 22)):
+            ws.column_dimensions[col].width = width
+        ws.auto_filter.ref = f"A2:K{len(df) + 2}"
+    return f"SANSAR BACK OFFICE {asof:%d %b %Y}".upper() + ".xlsx", buf.getvalue()
 
 
 def build_cards(inp, asof):
