@@ -567,6 +567,95 @@ def cards_pendency(inp, asof, stores, days=7):
     return out
 
 
+# ---------------------------------------------------------------- ★ 1 Jan 2027: SANSAR BACK-OFFICE LIST (Manav via Merch:
+# "these go to Arun, not back to the store") — a piece a store listed in SANSAR 21+ days ago that VFL has not accepted
+# and is still in the store. Merch's stock_tasks_<day>.json: stores[code]["sansar_backoffice"] = [{piece, bar, days, n,
+# why, listed_on, waited}]. Arun only (VFL 14 is directors/Arun); stores never see it. One summary card by store, then
+# every piece (report law: every row), 30 to a card.
+def _sb_rows(stock, code):
+    st = ((stock or {}).get("stores") or {}).get(str(code)) or {}
+    return st.get("sansar_backoffice") or []
+
+
+def cards_sansar_backoffice(stock, asof, stores):
+    import house_card as HC
+    asof = pd.Timestamp(asof).date()
+    if not stock:
+        return []
+
+    def fig(code):
+        r = _sb_rows(stock, code)
+        if not r:
+            return None
+        w = [x.get("waited") for x in r if isinstance(x.get("waited"), (int, float))]
+        lo = sorted(str(x.get("listed_on")) for x in r if x.get("listed_on"))
+        return {"lines": len(r), "pcs": float(sum(float(x.get("n") or 0) for x in r)),
+                "oldest": lo[0] if lo else None, "wait": max(w) if w else None}
+
+    def vals(f, name):
+        old = f.get("oldest")
+        return [name, _z(f.get("lines")), _z(f.get("pcs")), pd.Timestamp(old).strftime("%d %b") if old else D,
+                D if f.get("wait") is None else f"{int(f['wait'])} days"], set()
+
+    def add(o, f):
+        o["lines"] = (o.get("lines") or 0) + f["lines"]
+        o["pcs"] = (o.get("pcs") or 0) + f["pcs"]
+        if f.get("oldest") and (not o.get("oldest") or f["oldest"] < o["oldest"]):
+            o["oldest"] = f["oldest"]
+        if f.get("wait") is not None:
+            o["wait"] = max(o.get("wait") or 0, f["wait"])
+
+    rows, overall = [], {}
+    for region in REGIONS:
+        lines, sub = [], {}
+        for code, name, reg in stores:
+            if reg != region:
+                continue
+            f = fig(code)
+            if f is None:
+                continue
+            lines.append({"kind": "store", "vals": vals(f, name)[0], "red": set()})
+            add(sub, f)
+        if lines:
+            rows += [{"kind": "band", "vals": [region.upper()]}] + lines + [{"kind": "sub", "vals": vals(sub, f"{region.upper()} TOTAL")[0]}]
+            add(overall, sub)
+    note = ("Pieces a store listed in SANSAR for VFL 21 or more days ago that VFL has not accepted, still in the store. "
+            "They no longer come back on the store's list: please take them up with VFL · waited = days since the store "
+            "last listed it · for Arun only; stores do not see this")
+    cols = [("Store", "l"), ("Lines", "r"), ("Pieces", "r"), ("Oldest listed", "c"), ("Longest wait", "r")]
+    if not rows:
+        return [HC.card("SANSAR back office", "SANSAR: not accepted by VFL after 21 days", _when(asof),
+                        [("Pieces", "0")], HC.grid(cols, [{"kind": "grand", "vals": ["NOTHING WAITING", "", "", "", ""]}],
+                                                    dense=True), note, WIDTH)]
+    rows.append({"kind": "grand", "vals": vals(overall, "OVERALL TOTAL")[0]})
+    tiles = [("Pieces", _z(overall.get("pcs"))), ("Stores", f"{sum(1 for r in rows if r['kind'] == 'store')}"),
+             ("Longest wait", D if overall.get("wait") is None else f"{int(overall['wait'])} days")]
+    out = [HC.card("SANSAR back office", "SANSAR: not accepted by VFL after 21 days", _when(asof), tiles,
+                   HC.grid(cols, rows, dense=True), note, WIDTH)]
+    pcols = [("Store", "L"), ("Piece", "L"), ("Barcode", "L"), ("Days in store", "r"), ("Listed", "c"), ("Waited", "r"),
+             ("Pcs", "r")]
+    plines = []
+    for region in REGIONS:
+        for code, name, reg in stores:
+            if reg != region:
+                continue
+            first = True
+            for x in sorted(_sb_rows(stock, code), key=lambda x: (str(x.get("listed_on") or ""), str(x.get("piece")))):
+                plines.append({"kind": "store", "red": set(), "vals": [
+                    name if first else "", x.get("piece") or D, x.get("bar") or D, str(x.get("days") or D),
+                    pd.Timestamp(x["listed_on"]).strftime("%d %b") if x.get("listed_on") else D,
+                    D if x.get("waited") is None else f"{int(x['waited'])}", _z(x.get("n"))]})
+                first = False
+    parts = [plines[i:i + LIST_ROWS] for i in range(0, len(plines), LIST_ROWS)]
+    for k, part in enumerate(parts, 1):
+        if k > 1 and not part[0]["vals"][0]:
+            prev = next(r["vals"][0] for r in reversed(plines[:plines.index(part[0])]) if r["vals"][0])
+            part[0] = dict(part[0], vals=[f"{prev} (contd.)"] + part[0]["vals"][1:])
+        out.append(HC.card("SANSAR back office", f"SANSAR: every piece waiting ({k} of {len(parts)})", _when(asof), [],
+                           HC.grid(pcols, part, dense=True), note, WIDTH))
+    return out
+
+
 def build_cards(inp, asof):
     asof = pd.Timestamp(asof).date()
     stores = _stores(inp)
