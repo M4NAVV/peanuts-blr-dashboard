@@ -597,3 +597,168 @@ def write(out="out_a4"):
     p = os.path.join(out, name)
     open(p, "wb").write(data)
     return p
+
+
+# --------------------------------------------------------------------------- #
+# ★★ SAMIR'S CARDS: VFL STORE | NON VFL STORE | TOTAL (Manav, 1 Jan 2027, #298 + #299)
+# "it stays as is, but 2 columns are added. one for VFL AND ONE FOR NON VFL, for all of his cards".
+#
+# Every row keeps its label and colour; the one value cell becomes three. Each column is the SAME `panel()` call
+# the plain card makes, run on that column's own stores, so a ratio row (daily average, required daily, G/D) is
+# worked out from its own parts and never added across.
+#
+#   East & NE  the portfolio feed, as today, cut by the store master's is_vfl. TOTAL is unchanged.
+#   South      VFL = the VFL feed, as today. NON VFL = AECS (115, ours from 16 Dec 2026) off the portfolio feed.
+#              ★ TOTAL therefore RISES by AECS (#299 "add AECS") so VFL + NON VFL = TOTAL on every card.
+#   Overall    East + South, column by column.
+#
+# Last year: a column whose stores did not trade with us a year ago prints "new store", never a guessed 0. G/D on
+# a TOTAL is taken from the summed rupee pairs (like to like East, takeover-anchored South); AECS has no last year,
+# so it adds nothing to either side of a pair, and the South TOTAL's G/D equals its VFL G/D — correct, not a slip.
+# --------------------------------------------------------------------------- #
+SPLIT_COLS = ("VFL STORE", "NON VFL STORE", "TOTAL")
+_LY_ROWS = ("achieved", "plain")          # styles whose value depends on last year (shortfall / G/D rows)
+
+
+def _split_frames(L, PL, df, pf, asof):
+    """{region: {col: (frame, amount column, codes)}} for the three columns of each card."""
+    import os
+    _pm = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portfolio_store_master.csv")
+    master = pd.read_csv(_pm)
+    master["code"] = pd.to_numeric(master["code"], errors="coerce")
+    closed = PL.closed_map() or {}
+    def codes(region, vfl):
+        m = master[(master["region"] == region) & (master["is_vfl"].astype(str).str.lower() == str(vfl).lower())]
+        return {int(c) for c in m["code"].dropna() if int(c) not in closed or pd.Timestamp(closed[int(c)]) > asof}
+    pfa = pf.copy()
+    pfa["_vfl"] = pfa["is_vfl"].astype(bool)
+    e = pfa[pfa["region"] == "East & NE"]
+    s_nv = pfa[(pfa["region"] == "South") & ~pfa["_vfl"]]
+    s_v = df[df[L.COL_REGION] == "South"][["date", L.COL_AMOUNT]].rename(columns={L.COL_AMOUNT: "sales"})
+    out = {
+        "east": {"VFL STORE": (e[e["_vfl"]], codes("East & NE", True)),
+                 "NON VFL STORE": (e[~e["_vfl"]], codes("East & NE", False))},
+        "south": {"VFL STORE": (s_v, codes("South", True)),
+                  "NON VFL STORE": (s_nv, codes("South", False))},
+    }
+    for r in ("east", "south"):
+        v, n = out[r]["VFL STORE"], out[r]["NON VFL STORE"]
+        out[r]["TOTAL"] = (pd.concat([v[0][["date", "sales"]], n[0][["date", "sales"]]], ignore_index=True),
+                           v[1] | n[1])
+    for col in SPLIT_COLS:
+        out.setdefault("overall", {})[col] = (
+            pd.concat([out["east"][col][0][["date", "sales"]], out["south"][col][0][["date", "sales"]]],
+                      ignore_index=True),
+            out["east"][col][1] | out["south"][col][1])
+    return out
+
+
+def _split_pairs(L, PL, df, pf, asof):
+    """{region: {col: {"MTD": (ty, ly), "YTD": (ty, ly)}}} — the rupee pairs behind every G/D cell."""
+    e = pf[pf["region"] == "East & NE"]
+    ev = east_pairs(PL, e[e["is_vfl"].astype(bool)], asof)
+    en = east_pairs(PL, e[~e["is_vfl"].astype(bool)], asof)
+    sv = south_pairs(L, df, asof)
+    zero = {"MTD": (0.0, 0.0), "YTD": (0.0, 0.0)}      # AECS: no last year with us, so like to like holds it out
+    add = lambda a, b: {k: (a[k][0] + b[k][0], a[k][1] + b[k][1]) for k in ("MTD", "YTD")}
+    east = {"VFL STORE": ev, "NON VFL STORE": en, "TOTAL": add(ev, en)}
+    south = {"VFL STORE": sv, "NON VFL STORE": zero, "TOTAL": sv}
+    return {"east": east, "south": south,
+            "overall": {c: add(east[c], south[c]) for c in SPLIT_COLS}}
+
+
+def build_split_panel(L, PL, df, pf, region, asof=None):
+    """(title, [(label, style, [vfl, non vfl, total])]) for one of Samir's cards."""
+    asof = pd.Timestamp(PL.as_of(pf) if asof is None else asof)
+    frames = _split_frames(L, PL, df, pf, asof)[region]
+    pairs = _split_pairs(L, PL, df, pf, asof)[region]
+    g = lambda p: ((p[0] - p[1]) / p[1] * 100) if p[1] else None
+    import targets as TG
+    tgt = TG.load()
+    def _tgt(codes):
+        if tgt is None or tgt.empty:
+            return None
+        c = next((c for c in tgt.columns if str(c).upper().startswith(f"{asof:%b}".upper())), None)
+        if c is None:
+            return None
+        return float(pd.to_numeric(tgt[tgt["code"].isin(codes)][c], errors="coerce").sum())
+    tg = {c: _tgt(frames[c][1]) for c in SPLIT_COLS}
+    has_tgt = bool(tg["TOTAL"])
+    ly0 = asof.replace(day=1) - pd.DateOffset(years=1)
+    cols = []
+    for c in SPLIT_COLS:
+        d, _codes = frames[c]
+        _n, rows = panel(L, "x", d, "sales", asof, g(pairs[c]["MTD"]), g(pairs[c]["YTD"]),
+                         (tg[c] if tg[c] is not None else 0.0) if has_tgt else None)
+        if has_tgt and len(rows) < 13:                      # panel() drops target rows for a 0 target
+            rows += [(None, "0", "target")] * (13 - len(rows))
+        new = d[(d["date"] <= ly0 + pd.offsets.MonthEnd(0))]["sales"].sum() == 0 and len(d)
+        if new:   # no trade with us a year ago: last-year cells say so, they are not a 0
+            rows = [(t, ("new store" if i in (0, 8, 9) else v), s) for i, (t, v, s) in enumerate(rows)]
+        cols.append(rows)
+    name = {"east": "PRPL East", "south": "PRPL South", "overall": "PRPL OVERALL"}[region]
+    total = cols[2]
+    lines = [(total[i][0], total[i][2], [cols[k][i][1] for k in range(3)]) for i in range(len(total))]
+    return name, lines
+
+
+def _draw_split(name, lines, asof):
+    """One card, 1080 wide (WhatsApp's own width): label | VFL STORE | NON VFL STORE | TOTAL."""
+    page_w, pad = 1080, 30
+    tt, ttb = A4._ft(40)
+    sml, _ = A4._ft(22)
+    hd, hdb = A4._ft(29)
+    scratch = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    longest = max((t for t, _s, _v in lines), key=len)
+    vals = [v for _t, _s, vs in lines for v in vs] + list(SPLIT_COLS)
+    inner = page_w - pad * 2
+    for px in range(27, 15, -1):
+        lab, labb = A4._ft(px)
+        lw = scratch.textlength(longest, font=lab) + 22
+        vw = max(scratch.textlength(v, font=labb) for v in vals) + 22
+        if lw + 3 * vw <= inner:
+            break
+    vw = (inner - lw) / 3
+    row_h = A4._h(lab) + 22
+    sub = f"as of {asof:%d %b %Y}  ·  yesterday = {asof:%d %b}  ·  updates every day"
+    head_h = A4._h(ttb) + A4._h(sml) + 26
+    title_h = A4._h(hdb) + 18
+    H = pad * 2 + head_h + title_h + row_h * (len(lines) + 1) + 4
+    img = Image.new("RGB", (page_w, int(H)), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    d.text((pad, pad), f"Month brief  ·  {asof:%B %Y}", font=ttb, fill=BAND)
+    d.text((pad, pad + A4._h(ttb) + 6), sub, font=sml, fill=SUB)
+
+    def centre(x0, x1, y, h, text, font, ink):
+        w = d.textlength(text, font=font)
+        d.text((x0 + (x1 - x0 - w) / 2, y + (h - A4._h(font)) / 2 - 1), text, font=font, fill=ink)
+
+    x0, y = pad, pad + head_h
+    xs = [x0, x0 + lw] + [x0 + lw + vw * k for k in (1, 2, 3)]
+    d.rectangle([x0, y, xs[-1], y + title_h], fill=GREEN, outline=GRID, width=2)
+    centre(x0, xs[-1], y, title_h, name.upper(), hdb, INK)
+    y += title_h
+    d.rectangle([xs[0], y, xs[1], y + row_h], fill=WHITE, outline=GRID, width=2)
+    for k, head in enumerate(SPLIT_COLS):
+        d.rectangle([xs[k + 1], y, xs[k + 2], y + row_h], fill=GREEN, outline=GRID, width=2)
+        centre(xs[k + 1], xs[k + 2], y, row_h, head, labb, INK)
+    y += row_h
+    for text, style, values in lines:
+        fill, fill_label, ink = _ROW_STYLE[style]
+        d.rectangle([xs[0], y, xs[1], y + row_h], fill=(fill if fill_label else WHITE), outline=GRID, width=2)
+        centre(xs[0], xs[1], y, row_h, text, lab, INK)
+        for k, v in enumerate(values):
+            d.rectangle([xs[k + 1], y, xs[k + 2], y + row_h], fill=fill, outline=GRID, width=2)
+            centre(xs[k + 1], xs[k + 2], y, row_h, v, labb, ink)
+        y += row_h
+    return img
+
+
+def build_split(L, PL, df, pf, asof=None, only="east"):
+    """(filename, PNG bytes) — Samir's card for one region ("east", "south", "overall") with the three columns."""
+    asof = pd.Timestamp(PL.as_of(pf) if asof is None else asof)
+    region = {"e": "east", "s": "south", "o": "overall"}[str(only).lower()[0]]
+    name, lines = build_split_panel(L, PL, df, pf, region, asof)
+    buf = io.BytesIO()
+    _draw_split(name, lines, asof).save(buf, format="PNG", optimize=True)
+    return (f"month_brief_{region}_split_{asof:%Y-%m-%d}.png", buf.getvalue())
