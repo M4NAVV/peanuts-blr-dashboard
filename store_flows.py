@@ -33,6 +33,21 @@ KINDS = ("GRT_Advice_FY", "GoodsReturn_FY", "GRT_EInvoice_FY", "Stock_Items")
 DEST_ORDER = ("To VFL", "To our stores", "To other franchisees", "Destination not known")
 
 
+
+def _drive_call(req, tries=6, wait=2.0):
+    """★ 1 Jan 2027 (Chief): a Drive request, tried again when Google says it is busy (403 userRateLimitExceeded /
+    rateLimitExceeded, 429, 5xx) — VFL 14 was dropped once by a single 'User rate limit exceeded'. Waits 2, 4, 8, 16, 32 s."""
+    import time
+    for n in range(tries):
+        try:
+            return req.execute()
+        except Exception as e:
+            st = getattr(getattr(e, "resp", None), "status", None)
+            busy = st in (429, 500, 502, 503, 504) or (st == 403 and "ateLimitExceeded" in str(e))
+            if not busy or n == tries - 1:
+                raise
+            time.sleep(wait * (2 ** n))
+
 def _date(s):
     s = str(s or "").strip().split(" ")[0]
     for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d"):
@@ -204,9 +219,9 @@ def fetch(kinds=KINDS) -> dict:
     for kind in kinds:
         newest, tok = {}, None
         while True:
-            r = svc.files().list(q=f"name contains '{kind}_' and modifiedTime > '{since}' and trashed = false",
+            r = _drive_call(svc.files().list(q=f"name contains '{kind}_' and modifiedTime > '{since}' and trashed = false",
                                  corpora="allDrives", includeItemsFromAllDrives=True, supportsAllDrives=True,
-                                 pageSize=1000, pageToken=tok, fields="nextPageToken, files(id,name,modifiedTime)").execute()
+                                 pageSize=1000, pageToken=tok, fields="nextPageToken, files(id,name,modifiedTime)"))
             for f in r.get("files", []):
                 # FY files end "_to_<date>.csv"; the day's stock file is just "<code>_<fc>_Stock_Items_<date>.csv"
                 m = re.match(rf"^(\d+)_.*{kind}_(?:.*_to_)?(\d{{2}}-\d{{2}}-\d{{4}})\.csv$", f["name"])
@@ -224,7 +239,7 @@ def fetch(kinds=KINDS) -> dict:
     def get(fid):
         if not hasattr(local, "svc"):
             local.svc = TLR.drive(TLR.creds_path())
-        return local.svc.files().get_media(fileId=fid, supportsAllDrives=True).execute().decode("utf-8-sig", "replace")
+        return _drive_call(local.svc.files().get_media(fileId=fid, supportsAllDrives=True)).decode("utf-8-sig", "replace")
 
     jobs = [(kind, c, v[2]) for kind, d in found.items() for c, v in d.items()]
     with ThreadPoolExecutor(max_workers=8) as ex:
