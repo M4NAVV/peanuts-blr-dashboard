@@ -17,11 +17,17 @@ from __future__ import annotations
 
 import collections
 import json
+import re
 import os
 
 import pandas as pd
 
 PIECE_HEAD = "PIECE (DESIGN · COLOUR · SIZE)"
+
+
+def is_day_file(name, prefix):
+    """<prefix><YYYY-MM-DD>… only (never exp1_split_… for 'exp1_')."""
+    return name.startswith(prefix) and bool(re.match(r"\d{4}-\d{2}-\d{2}", name[len(prefix):]))
 
 
 def load(prefix="stock_tasks_"):
@@ -57,8 +63,17 @@ def load(prefix="stock_tasks_"):
                            **({} if root else {"corpora": "allDrives"})).execute()["files"]
         if not f:
             return RuntimeError("the 'Data platform checks' folder was not found")
-        g = s.files().list(q=f"'{f[0]['id']}' in parents and name contains '{prefix}' and trashed=false",
-                           fields="files(id,name)", orderBy="name desc", pageSize=5, **kw).execute()["files"]
+        # ★ 1 Jan 2027: only <prefix><YYYY-MM-DD>… counts. 'exp1_' also matched exp1_split_ / exp1_inputs_, which sort above
+        # exp1_2026-12-31.json, so the 1 Jan packs read the split file and named the page missing (as_of None).
+        g, tok = [], None
+        while True:
+            r = s.files().list(q=f"'{f[0]['id']}' in parents and name contains '{prefix}' and trashed=false",
+                               fields="nextPageToken, files(id,name)", pageSize=1000, pageToken=tok, **kw).execute()
+            g += [x for x in r["files"] if is_day_file(x["name"], prefix)]
+            tok = r.get("nextPageToken")
+            if not tok:
+                break
+        g.sort(key=lambda x: x["name"], reverse=True)
         if not g:
             return RuntimeError("no stock actions file yet")
         return json.loads(s.files().get_media(fileId=g[0]["id"], supportsAllDrives=True).execute())
