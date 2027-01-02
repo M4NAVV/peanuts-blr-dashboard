@@ -665,7 +665,7 @@ def sansar_backoffice_xlsx(stock, asof, stores):
     return f"SANSAR BACK OFFICE {asof:%d %b %Y}".upper() + ".xlsx", buf.getvalue()
 
 
-def build_cards(inp, asof):
+def build_cards(inp, asof, stock=None):
     asof = pd.Timestamp(asof).date()
     stores = _stores(inp)
     return ([card_follow(inp, asof, stores), card_due(inp, asof, stores), card_returns(inp, asof, stores),
@@ -673,13 +673,15 @@ def build_cards(inp, asof):
              card_grt(inp, asof, stores)] + cards_chase(inp, asof, stores) + cards_ret_chase(inp, asof, stores)
             # ★ 23 Dec 2026 (back office's transfer check, inside VFL 14 — no new PDF)
             + [card_transfer_check(inp, asof, stores, 7), card_transfer_check(inp, asof, stores, 30)]
-            + cards_pendency(inp, asof, stores, 7))
+            + cards_pendency(inp, asof, stores, 7)
+            # ★ 2 Jan 2027 (Merch #308): Arun's SANSAR back-office card, only on a day something is waiting
+            + (cards_sansar_backoffice(stock, asof, stores) if any(_sb_rows(stock, c) for c, _n, _r in stores) else []))
 
 
-def build_pdf(inp, asof, basis_label: str = "") -> tuple[str, bytes]:
+def build_pdf(inp, asof, basis_label: str = "", stock=None) -> tuple[str, bytes]:
     import house_card as HC
     asof = pd.Timestamp(asof).date()
-    return (f"VFL ONLINE ORDERS TRANSFERS STOCK OUT {asof:%d %b %Y}.pdf".upper(), HC.pdf(build_cards(inp, asof), WIDTH))
+    return (f"VFL ONLINE ORDERS TRANSFERS STOCK OUT {asof:%d %b %Y}.pdf".upper(), HC.pdf(build_cards(inp, asof, stock), WIDTH))
 
 
 if __name__ == "__main__":
