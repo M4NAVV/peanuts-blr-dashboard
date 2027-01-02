@@ -56,6 +56,7 @@ CATALOGUE = {
     "flows": ("VFL 14", "Online orders, transfers & stock out"),   # 11 Dec 2026 store_flows_report.py — the back-office report
     "dead_stock": ("VFL 15", "Dead stock + transfers"),     # 17 Dec 2026: approval #13
     "alt_refunds": ("VFL 16", "Alterations refunds & cancellations"),   # 20 Dec 2026: Manav, T80 (into the directors' pack)
+    "footfall": ("VFL 17", "Store Vision footfall"),      # 27 Dec 2026 #220; switched off in the bot by #233, its number stays taken
     "stores_east": ("EAST", "Store sheet"),
     "stores_south": ("SOUTH", "Store sheet"),
 }
