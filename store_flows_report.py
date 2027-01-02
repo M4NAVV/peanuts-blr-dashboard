@@ -620,8 +620,8 @@ def cards_sansar_backoffice(stock, asof, stores):
             rows += [{"kind": "band", "vals": [region.upper()]}] + lines + [{"kind": "sub", "vals": vals(sub, f"{region.upper()} TOTAL")[0]}]
             add(overall, sub)
     note = ("Pieces a store listed in SANSAR for VFL 21 or more days ago that VFL has not accepted, still in the store. "
-            "They no longer come back on the store's list: please take them up with VFL · every piece is in the Excel "
-            "sheet sent with this report, oldest listed first · for Arun only; stores do not see this")
+            "They no longer come back on the store's list: please take them up with VFL · back office only; "
+            "stores do not see this")
     cols = [("Store", "l"), ("Lines", "r"), ("Pieces", "r"), ("Oldest listed", "c"), ("Longest wait", "r")]
     if not rows:
         return [HC.card("SANSAR back office", "SANSAR: not accepted by VFL after 21 days", _when(asof),
