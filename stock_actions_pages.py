@@ -413,12 +413,13 @@ def _v3_pages(rec, st, store, names, page, W, font_px):
     if "sansar" in st:
         S_ = [I_, P_, B_, ("days", "rtext", "DAYS IN STORE"), N_, WHY_]
         wait = int(st.get("sansar_wait") or 0)
-        # ★ 26 Dec 2026 (Merch, #211 fresh 50 a day): pieces listed before rest up to 10 days unless VFL accepts them, and
+        # ★ 26 Dec 2026 (Merch, #211 fresh 50 a day): pieces listed before rest unless VFL accepts them, and
         # are in neither today's list nor the waiting count. We cannot see which of them a store really raised.
+        # ★ 2 Jan 2027 (Merch #308): they no longer come back after 10 days; at 21 days they go on Arun's back-office list.
         rested = int((st.get("track") or {}).get("raised_wait") or 0)
         if rested:
-            resting = (f"Listed earlier, not yet accepted by VFL: {rested:,} pcs. Any you have not raised come back after "
-                       "10 days.")
+            resting = (f"Listed earlier, not yet accepted by VFL: {rested:,} pcs. They stay off this list; after 21 days "
+                       "the back office follows up.")
         vfl_back = [("Raise a GR in SANSAR", BAND["ret"], st.get("sansar") or [], S_,
                      "Raise a GR in SANSAR for these today (50 pieces a day at most, defective first). Once VFL accepts it, the "
                      "piece moves to 'Pack for VFL' below." + (f" Waiting for the next days: {wait:,} pcs." if wait else "")),

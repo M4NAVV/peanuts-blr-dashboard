@@ -132,7 +132,7 @@ def _lines(monkeypatch, st):
 
 def test_pieces_listed_earlier_are_said_in_one_line(monkeypatch):
     """★ 26 Dec 2026 (Merch): with today's list and with none; never worded as if the store had raised them all."""
-    want = ["Listed earlier, not yet accepted by VFL: 1,150 pcs. Any you have not raised come back after 10 days."]
+    want = ["Listed earlier, not yet accepted by VFL: 1,150 pcs. They stay off this list; after 21 days the back office follows up."]
     for rows in (_gr(50), []):
         got, said = _lines(monkeypatch, {"sansar": rows, "sansar_wait": 10, "sansar_pack": [], "track": {"raised_wait": 1150.0}})
         assert got and said == want
