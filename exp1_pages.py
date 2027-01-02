@@ -90,14 +90,23 @@ def pages(rec, code, show_order=True):
     blocks = []
     o = st.get("order") or {}
     if show_order and o.get("lines"):
+        late = [t for t in o["lines"] if t.get("missed")]      # 1 Jan's list never reached the packs (Merch 2 Jan): own band, one day
+        o = dict(o, lines=[t for t in o["lines"] if not t.get("missed")])
         n = int(sum(int(t.get("qty") or 1) for t in o["lines"]))
         dn, dd = o.get("day_n"), o.get("days")      # Merch 27 Dec: a store can run past the last day → "day 18", no "of 15"
         part = (f" · day {dn} of {dd}" if dd and dn <= dd else f" · day {dn}") if dn else ""
-        blocks += [SA.band(W, ORDER_BAND, f"Raise these POS orders today (URGENT) — {n:,} pc{'' if n == 1 else 's'}{part}"),
-                   words(f"Today, {_day(o['raise_on'])}: raise an URGENT POS order for every line below, the pieces shown. "
-                         "These are sizes you sell and have run out of. Raise only what is printed; more come on the next days' lists. "
-                         "Do not send these pieces back or move them till 6 Feb.")]
-        blocks += [("rows", order_rows(o["lines"]), ORDER)]
+        if o["lines"]:                                         # a store can have only missed lines: no empty "0 pcs" list
+            blocks += [SA.band(W, ORDER_BAND, f"Raise these POS orders today (URGENT) — {n:,} pc{'' if n == 1 else 's'}{part}"),
+                       words(f"Today, {_day(o['raise_on'])}: raise an URGENT POS order for every line below, the pieces shown. "
+                             "These are sizes you sell and have run out of. Raise only what is printed; more come on the next days' lists. "
+                             "Do not send these pieces back or move them till 6 Feb.")]
+            blocks += [("rows", order_rows(o["lines"]), ORDER)]
+        if late:
+            k = int(sum(int(t.get("qty") or 1) for t in late))
+            blocks += [SA.band(W, ORDER_BAND, f"Also raise today: missed from the 1 Jan list — {k:,} pc{'' if k == 1 else 's'}"),
+                       words(f"The 1 Jan list did not reach your pack. {_day(o['raise_on'])}: raise an URGENT POS order for every line below. "
+                             "If you have already raised a line, skip it. Do not send these pieces back or move them till 6 Feb."),
+                       ("rows", order_rows(late), ORDER)]
     rq = recent(st.get("requests"), as_of)
     rej = sum(r["do"] == "REJECT" for r in rq)
     blocks += [SA.band(W, REQ_BAND, f"Requests from VFL: REJECT {rej:,} · SEND {len(rq) - rej:,}"),
